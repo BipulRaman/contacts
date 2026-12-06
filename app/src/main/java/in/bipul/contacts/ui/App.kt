@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.data.ContactsState
 import `in`.bipul.contacts.data.Preferences
@@ -32,6 +33,7 @@ import `in`.bipul.contacts.ui.components.rememberContactActions
 import `in`.bipul.contacts.ui.details.DetailsScreen
 import `in`.bipul.contacts.ui.edit.EditScreen
 import `in`.bipul.contacts.ui.home.HomeScreen
+import `in`.bipul.contacts.ui.screens.BackupScreen
 import `in`.bipul.contacts.ui.screens.LabelScreen
 import `in`.bipul.contacts.ui.screens.MergeScreen
 import `in`.bipul.contacts.ui.screens.SettingsScreen
@@ -40,6 +42,7 @@ import `in`.bipul.contacts.ui.theme.ContactsTheme
 import `in`.bipul.contacts.ui.theme.LocalDarkTheme
 import `in`.bipul.contacts.ui.transfer.TransferDialogs
 import `in`.bipul.contacts.ui.transfer.rememberTransfer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Something another app (or a Caller ID notification) asked the app to do. */
@@ -53,7 +56,10 @@ sealed interface Request {
 fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, onDarkTheme: (Boolean) -> Unit) {
     val state by app.store.contacts.collectAsState()
     val prefs by app.settings.values.collectAsState()
-    LaunchedEffect(Unit) { app.store.load() }
+    LaunchedEffect(Unit) {
+        app.store.load()
+        app.autoBackup.start()
+    }
     ContactsTheme(prefs) {
         val dark = LocalDarkTheme.current
         LaunchedEffect(dark) { onDarkTheme(dark) }
@@ -69,11 +75,16 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
         }
         val country: () -> String = remember { { app.country() } }
         val actions = rememberContactActions(app.store, app.settings, country, say)
-        val transfer = rememberTransfer(app.store, country, say)
+        val transfer = rememberTransfer(app.store, app.backup, country, say)
         val nav = rememberNavigator()
         val appState = remember { AppState(app, nav, actions, transfer, snackbar, scope) }
         val photos = remember { PhotoCache(app.store.photos) }
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
+        LifecycleResumeEffect(Unit) {
+            // Android may have backed the app up (in a process of its own) while it was away.
+            scope.launch(Dispatchers.IO) { app.backup.refresh() }
+            onPauseOrDispose { }
+        }
 
         CompositionLocalProvider(LocalPhotoCache provides photos, LocalAppState provides appState) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -122,5 +133,6 @@ private fun ScreenContent(screen: Screen, state: ContactsState, prefs: Preferenc
         Screen.Trash -> TrashScreen(state, prefs)
         Screen.Settings -> SettingsScreen(prefs)
         Screen.Merge -> MergeScreen(state, prefs)
+        Screen.Backup -> BackupScreen(state, prefs)
     }
 }

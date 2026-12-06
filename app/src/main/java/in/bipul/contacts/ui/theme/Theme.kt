@@ -95,4 +95,8 @@ object Depth {
     val Message = Color(0xFF1A73E8)
     val Email = Color(0xFFE8453C)
     val Star = Color(0xFFF4B400)
+
+    /** Backup status: done, or needs the user's attention. */
+    val Success = Color(0xFF1E9E4A)
+    val Warning = Color(0xFFE37400)
 }

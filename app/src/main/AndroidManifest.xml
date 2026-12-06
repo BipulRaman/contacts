@@ -2,14 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The app's only two permissions, both optional and both asked for only when needed:
-         one-tap Call places the call itself (refuse it and calls open in the dialer instead), and
-         Caller ID posts a notification when a private contact rings (Android 13+ asks first).
+    <!-- The app's only permissions, none of them a way out to the internet or the phone's contacts:
+         one-tap Call places the call itself (refuse it and calls open in the dialer instead), Caller
+         ID posts a notification when a private contact rings (Android 13+ asks first), and automatic
+         backup tells Wi-Fi from mobile data (when backups shouldn't use mobile data).
          There is deliberately no INTERNET, READ_CONTACTS or WRITE_CONTACTS: the contacts live only
          in this app's private storage, out of reach of WhatsApp and every other app, and leave it
-         only through an export or share you start yourself. -->
+         only through an export, share or backup file you start yourself. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- CALL_PHONE would otherwise hide the app from devices without a SIM (tablets). -->
     <uses-feature
@@ -25,13 +27,17 @@
 
     <!-- Backups: the contacts ride along in Android's own backup and in phone-to-phone transfers,
          but go to the Google cloud only when that backup is end-to-end encrypted with your screen
-         lock (see the two rule files). -->
+         lock (see the two rule files). The agent is Android's standard Auto Backup plus a note of
+         each run, so the Backup screen can show when it last happened; fullBackupOnly keeps it on
+         Auto Backup (without it, Android would switch the app to key/value backup and save nothing). -->
     <application
         android:name=".ContactsApplication"
         android:allowBackup="true"
+        android:backupAgent=".backup.ContactsBackupAgent"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
+        android:fullBackupOnly="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -83,6 +89,12 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+
+        <!-- Saves an automatic backup that waited for Wi-Fi (mobile data off for backups). -->
+        <service
+            android:name=".backup.AutoBackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Shares a contact card (.vcf) with the app you pick, through a one-off read grant. -->
         <provider

@@ -24,6 +24,8 @@ data class Preferences(
     val callerId: Boolean = false,
     /** Merge suggestions the user dismissed (sorted uids joined by '|'). */
     val dismissedDuplicates: Set<String> = emptySet(),
+    /** Automatic backups save straight away on mobile data too; off, saves to the cloud wait for Wi-Fi. */
+    val backupOverMobileData: Boolean = true,
 )
 
 /** The app's settings, kept in SharedPreferences and observable by the UI. */
@@ -52,6 +54,7 @@ class Settings(private val prefs: SharedPreferences) {
         whatsApp = enumOr(prefs.getString(WHATSAPP, null), WhatsAppApp.AUTO),
         callerId = prefs.getBoolean(CALLER_ID, false),
         dismissedDuplicates = prefs.getStringSet(DISMISSED, null).orEmpty().toSet(),
+        backupOverMobileData = prefs.getBoolean(BACKUP_MOBILE_DATA, true),
     )
 
     private fun write(p: Preferences) {
@@ -65,6 +68,7 @@ class Settings(private val prefs: SharedPreferences) {
             putString(WHATSAPP, p.whatsApp.name)
             putBoolean(CALLER_ID, p.callerId)
             putStringSet(DISMISSED, p.dismissedDuplicates)
+            putBoolean(BACKUP_MOBILE_DATA, p.backupOverMobileData)
         }
     }
 
@@ -81,5 +85,6 @@ class Settings(private val prefs: SharedPreferences) {
         const val WHATSAPP = "whatsapp"
         const val CALLER_ID = "caller_id"
         const val DISMISSED = "dismissed_duplicates"
+        const val BACKUP_MOBILE_DATA = "backup_mobile_data"
     }
 }

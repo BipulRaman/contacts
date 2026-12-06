@@ -12,9 +12,9 @@ A native Android address book (Kotlin, Jetpack Compose) that looks and works lik
 
 Apps that hold Android's contacts permission (WhatsApp, Telegram, Truecaller, social apps…) read the phone's shared contacts database: every contact of the phone, SIM and Google accounts. Private Contacts never writes there. Its contacts live in its own app-private database and photo folder, which Android's app sandbox keeps from every other app.
 
-- **No internet permission and no contacts permission.** It only declares `CALL_PHONE` (asked the first time you tap Call; refuse it and calls open in the dialer) and `POST_NOTIFICATIONS` (for Caller ID on Android 13+). A test keeps that list from growing.
+- **No internet permission and no contacts permission.** It only declares `CALL_PHONE` (asked the first time you tap Call; refuse it and calls open in the dialer), `POST_NOTIFICATIONS` (for Caller ID on Android 13+) and `ACCESS_NETWORK_STATE` (granted without asking; it only lets automatic backups tell Wi-Fi from mobile data, and can't connect to anything). A test keeps that list from growing.
 - **Contacts leave the app only when you send them:** export, share, or a backup (below). The export dialog reminds you that anyone with the file can read it.
-- **Backups.** Contacts and photos go into Android's cloud backup only when it's end-to-end encrypted with your screen lock, and into device-to-device transfers to a new phone. Unencrypted backups skip them.
+- **Backups.** Contacts and photos go into Android's cloud backup only when it's end-to-end encrypted with your screen lock, and into device-to-device transfers to a new phone. Unencrypted backups skip them. **Organise → Backup** shows when Android last backed them up, or what's stopping it. **Automatic backup** saves them to a file you pick (Google Drive, OneDrive or the phone) a few seconds after every change, and **Back up now** saves one wherever you choose. Backup files aren't encrypted, so keep them somewhere private.
 
 ### Move contacts from your phone
 
@@ -40,6 +40,11 @@ WhatsApp names a chat only after the numbers in the phone's contacts, so chats w
 - **Labels:** create, rename, delete; add contacts to one, long-press one in it to take it out; share or export a whole label.
 - **Merge & fix** finds contacts sharing a full name, a number or an email, and merges each group into its richest contact (or dismisses it).
 - **Trash** keeps deleted contacts for 30 days. Deleting also offers Undo.
+- **Backup** (Organise or Settings): when your contacts were last backed up, or what's stopping it (no screen lock, over Android's 25 MB per app, a backup file that can't be written any more).
+  - **Automatic backup**: pick a file once (Google Drive, OneDrive or the phone) and every contact, with photos and labels, is saved to it a few seconds after any change. There's no waiting for charging or idle; Drive or OneDrive upload it as their own settings allow.
+  - **Back up over mobile data** (on by default): turn it off and saves to the cloud wait for Wi-Fi, still without needing the charger.
+  - **Back up now** saves a backup file wherever you choose, and **Restore** imports one.
+  - Android's own encrypted backup is shown too, with when it last ran.
 - **Caller ID** (Android 10+): shows the name when a private contact calls (see [Notes & limitations](#notes--limitations)).
 - **Settings:** sort and name format, light/dark/system theme, Material You colours (Android 12+), the country for numbers without a code, one-tap calling, WhatsApp or WhatsApp Business, Caller ID.
 - `.vcf` files opened or shared from any app (Files, Gmail, WhatsApp…) go to the import preview.
@@ -84,9 +89,9 @@ contacts/                                  # repo root: metadata only
    ├─ gradlew, gradlew.bat, gradle/wrapper/
    └─ src/
       ├─ main/
-      │  ├─ AndroidManifest.xml            # 2 permissions, .vcf open/share filters, Caller ID service
+      │  ├─ AndroidManifest.xml            # 3 permissions, .vcf open/share filters, Caller ID service, backup agent and job
       │  ├─ java/in/bipul/contacts/
-      │  │  ├─ ContactsApplication.kt      # the store and settings, shared app-wide
+      │  │  ├─ ContactsApplication.kt      # the store, settings and backup status, shared app-wide
       │  │  ├─ MainActivity.kt             # Compose host; .vcf files opened/shared from other apps
       │  │  ├─ data/
       │  │  │  ├─ Contact.kt               # the contact model (phones, emails, addresses, dates, labels…)
@@ -107,13 +112,14 @@ contacts/                                  # repo root: metadata only
       │  │  │  ├─ QuickActions.kt          # call, dial, SMS, email, maps, web, WhatsApp intents; sharing as .vcf
       │  │  │  └─ PhoneNumbers.kt          # country codes, formatting, matching numbers
       │  │  ├─ callerid/                   # Caller ID: CallScreeningService + its notification
+      │  │  ├─ backup/                     # automatic backup files (+ Wi-Fi-only job), Auto Backup agent noting each run, backup status
       │  │  └─ ui/
       │  │     ├─ App.kt, Navigation.kt    # screens and back stack
       │  │     ├─ theme/Theme.kt           # Material 3 colours (+ Material You), 3D gradients
       │  │     ├─ components/              # contact rows, avatars, one-tap buttons, dialogs
       │  │     ├─ home/                    # Contacts, Highlights and Organise tabs
       │  │     ├─ details/, edit/          # contact page, editor
-      │  │     ├─ screens/                 # label, trash, merge and settings screens
+      │  │     ├─ screens/                 # label, trash, merge, backup and settings screens
       │  │     └─ transfer/Transfer.kt     # import preview, export formats, file pickers
       │  └─ res/
       │     ├─ drawable/                   # vector icons, launcher layers
@@ -190,7 +196,8 @@ The APK lands at `app/build/outputs/apk/release/PrivateContacts-release.apk`. Wi
 ## Notes & limitations
 
 - **Android only** (8.0+).
-- **Only on this phone.** Contacts aren't synced to any account. Uninstalling the app or clearing its storage deletes them, so keep an encrypted Android backup on, or export a **Full backup** now and then (and keep the file somewhere private).
+- **Only on this phone.** Contacts aren't synced to any account. Uninstalling the app or clearing its storage deletes them, so turn on **Automatic backup** (Organise → Backup) or keep an encrypted Android backup on.
+- **Android decides when its own backup runs**: about once a day, while the phone is idle, charging and on Wi-Fi. No app can change that, but the phone's backup settings can let it use mobile data or run it now. Apps aren't told when it happens, so Private Contacts notes each run itself; the Backup screen shows "Not backed up yet" until the first one. Android backs up at most 25 MB per app; it takes several hundred contact photos (each at most 512 px) to fill that, and the Backup screen says if it ever happens. Automatic backup has none of these limits.
 - **Other apps show numbers, not names**, for private contacts: WhatsApp, the phone app's incoming-call screen and call log, Messages. That's the point: they can't read these contacts.
 - **Caller ID** (Android 10+) makes the name visible anyway when a private contact calls: in **Settings → Caller ID**, make Private Contacts Android's **Caller ID & spam app**, and allow notifications. A notification then shows who's calling (on the lock screen just "A private contact is calling"). It never blocks, silences or rejects a call. Android allows one Caller ID & spam app at a time, so this replaces any other one you chose.
 - **Calls** use your phone app; with one-tap calling on, Private Contacts asks for the **Phone calls** permission the first time. Refuse and it opens the dialer instead.

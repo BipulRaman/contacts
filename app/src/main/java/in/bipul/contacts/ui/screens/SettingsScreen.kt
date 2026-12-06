@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import `in`.bipul.contacts.data.Preferences
 import `in`.bipul.contacts.data.ThemeMode
 import `in`.bipul.contacts.data.WhatsAppApp
 import `in`.bipul.contacts.ui.LocalAppState
+import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.components.ChoiceDialog
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.InfoCard
@@ -189,7 +191,12 @@ fun SettingsScreen(prefs: Preferences) {
 
             item { SectionHeader(stringResource(R.string.settings_privacy)) }
             item { InfoCard(R.drawable.ic_shield, stringResource(R.string.privacy_text)) }
-            item { InfoCard(R.drawable.ic_info, stringResource(R.string.backup_text)) }
+            item {
+                val backup by app.app.backup.values.collectAsState()
+                Setting(R.drawable.ic_backup, stringResource(R.string.backup), backupSummary(backup, rememberNeedsScreenLock())) {
+                    app.nav.push(Screen.Backup)
+                }
+            }
 
             item { SectionHeader(stringResource(R.string.settings_about)) }
             item { Setting(R.drawable.ic_info, stringResource(R.string.app_name), stringResource(R.string.version, BuildConfig.VERSION_NAME), onClick = null) }

@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,6 +65,8 @@ import `in`.bipul.contacts.ui.components.PhoneAction
 import `in`.bipul.contacts.ui.components.QuickButton
 import `in`.bipul.contacts.ui.components.SectionHeader
 import `in`.bipul.contacts.ui.components.TextInputDialog
+import `in`.bipul.contacts.ui.screens.backupSummary
+import `in`.bipul.contacts.ui.screens.rememberNeedsScreenLock
 import `in`.bipul.contacts.ui.theme.Depth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -220,6 +223,12 @@ internal fun OrganiseTab(state: ContactsState, prefs: Preferences, padding: Padd
         }
         item { OrganiseItem(R.drawable.ic_new_label, stringResource(R.string.create_label)) { creating = true } }
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp)) }
+        item {
+            val backup by app.app.backup.values.collectAsState()
+            OrganiseItem(R.drawable.ic_backup, stringResource(R.string.backup), backupSummary(backup, rememberNeedsScreenLock())) {
+                app.nav.push(Screen.Backup)
+            }
+        }
         item {
             OrganiseItem(R.drawable.ic_download, stringResource(R.string.import_from_file), stringResource(R.string.import_detail)) {
                 app.transfer.pickImport()

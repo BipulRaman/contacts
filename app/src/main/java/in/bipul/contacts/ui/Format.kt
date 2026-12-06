@@ -1,6 +1,11 @@
 package `in`.bipul.contacts.ui
 
 import android.text.format.DateFormat
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import `in`.bipul.contacts.R
 import `in`.bipul.contacts.data.PartialDate
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -9,6 +14,7 @@ import java.time.Period
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Date
 import java.util.GregorianCalendar
 import java.util.Locale
 
@@ -32,3 +38,21 @@ fun ageOn(d: PartialDate, today: LocalDate = LocalDate.now()): Int? {
 fun formatDay(millis: Long, locale: Locale = Locale.getDefault()): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
         .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+
+/** When something happened: "Today, 2:14 PM", "Yesterday, 9:03 AM", "5 Dec, 2:14 PM", or "5 Dec 2025" in an earlier year. */
+@Composable
+fun formatWhen(millis: Long): String {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    // The phone's own 12- or 24-hour clock.
+    val time = DateFormat.getTimeFormat(context).format(Date(millis))
+    return when {
+        day == today -> stringResource(R.string.today_at, time)
+        day == today.minusDays(1) -> stringResource(R.string.yesterday_at, time)
+        day.year == today.year -> stringResource(R.string.date_at, SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "dMMM"), locale).format(Date(millis)), time)
+        else -> formatDay(millis, locale)
+    }
+}

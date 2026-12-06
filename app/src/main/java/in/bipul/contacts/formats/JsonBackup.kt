@@ -13,7 +13,8 @@ object JsonBackup {
 
     const val FORMAT = "in.bipul.contacts.backup"
 
-    fun write(contacts: List<Contact>, labels: List<String>, photo: (Contact) -> ByteArray?): String {
+    /** [exported] is stamped into the file (automatic backups compare contents with a fixed one). */
+    fun write(contacts: List<Contact>, labels: List<String>, photo: (Contact) -> ByteArray?, exported: Instant = Instant.now()): String {
         val list = JSONArray()
         for (c in contacts) {
             val o = ContactJson.toJson(c.copy(photo = 0, deleted = 0))
@@ -23,7 +24,7 @@ object JsonBackup {
         return JSONObject()
             .put("format", FORMAT)
             .put("version", 1)
-            .put("exported", Instant.now().toString())
+            .put("exported", exported.toString())
             .put("labels", JSONArray(labels))
             .put("contacts", list)
             .toString(2)
