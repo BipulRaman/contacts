@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The app's only two permissions, both optional and both asked for only when needed:
+         one-tap Call places the call itself (refuse it and calls open in the dialer instead), and
+         Caller ID posts a notification when a private contact rings (Android 13+ asks first).
+         There is deliberately no INTERNET, READ_CONTACTS or WRITE_CONTACTS: the contacts live only
+         in this app's private storage, out of reach of WhatsApp and every other app, and leave it
+         only through an export or share you start yourself. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- CALL_PHONE would otherwise hide the app from devices without a SIM (tablets). -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <!-- Lets the WhatsApp button tell WhatsApp from WhatsApp Business (Android 11+ package
+         visibility). Nothing else about other apps is visible to this one. -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
+    <!-- Backups: the contacts ride along in Android's own backup and in phone-to-phone transfers,
+         but go to the Google cloud only when that backup is end-to-end encrypted with your screen
+         lock (see the two rule files). -->
+    <application
+        android:name=".ContactsApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Contacts"
+        tools:targetApi="33">
+
+        <!-- configChanges: the UI is all Compose, which follows rotation, dark mode, font size and
+             locale changes by itself, so the activity never needs to be recreated for them. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- .vcf files opened from a file manager, a mail attachment or a chat. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/x-vcard" />
+                <data android:mimeType="text/vcard" />
+                <data android:mimeType="text/directory" />
+            </intent-filter>
+
+            <!-- Contacts shared from the phone's own Contacts app (select → Share → Private
+                 Contacts): the way to move them in here without any contacts permission. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/x-vcard" />
+                <data android:mimeType="text/vcard" />
+                <data android:mimeType="text/directory" />
+            </intent-filter>
+        </activity>
+
+        <!-- Caller ID. Once Private Contacts is the "Caller ID & spam app", Android shows it each
+             incoming call from a number that isn't in the phone's own contacts; it looks the number
+             up and posts a notification with the name. It never blocks, rejects or silences a call. -->
+        <service
+            android:name=".callerid.CallerIdService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
+        <!-- Shares a contact card (.vcf) with the app you pick, through a one-off read grant. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

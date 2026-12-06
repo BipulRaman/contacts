@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for Caller ID: the launcher glyph (person + padlock) scaled to 24dp, white. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.5"
+        android:scaleY="0.5"
+        android:translateX="-15.5"
+        android:translateY="-14.75">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M47,34a9.5,9.5 0,1 1,0 19a9.5,9.5 0,1 1,0 -19z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M31,73v-2.5c0,-7.5 7.2,-12.5 16,-12.5s16,5 16,12.5v2.5z" />
+        <path
+            android:pathData="M68.3,61v-2a3.7,3.7 0,0 1,7.4 0v2"
+            android:strokeWidth="2.4"
+            android:strokeColor="#FFFFFFFF" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M67,61h10a2,2 0,0 1,2 2v7a2,2 0,0 1,-2 2h-10a2,2 0,0 1,-2 -2v-7a2,2 0,0 1,2 -2zM72,64.1a1.5,1.5 0,0 0,-0.65 2.852v2.05h1.3v-2.05a1.5,1.5 0,0 0,-0.65 -2.852z" />
+    </group>
+</vector>

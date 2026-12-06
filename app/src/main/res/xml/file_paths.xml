@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contact cards being shared are written to cache/shared/ and handed out one read grant at a time. -->
+<paths>
+    <cache-path
+        name="shared"
+        path="shared/" />
+</paths>
