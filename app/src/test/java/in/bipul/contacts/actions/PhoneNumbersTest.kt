@@ -41,4 +41,30 @@ class PhoneNumbersTest {
         assertEquals("+91 98765 43210", PhoneNumbers.format("+919876543210", "IN"))
         assertEquals("not a number", PhoneNumbers.format("not a number", "IN"))
     }
+
+    @Test
+    fun `saved numbers carry their country code, the picked country's when typed without one`() {
+        assertEquals("+91 98765 43210", PhoneNumbers.withCountryCode("98765 43210", "IN"))
+        assertEquals("+91 98765 43210", PhoneNumbers.withCountryCode("+91 098765 43210", "IN"))
+        assertEquals("+44 20 7946 0958", PhoneNumbers.withCountryCode("+44 020 7946 0958", "IN"))
+        assertTrue(PhoneNumbers.withCountryCode("+44 07700 900123", "IN").startsWith("+44 7700"))
+        assertEquals("+1 650-253-0000", PhoneNumbers.withCountryCode("6502530000", "US"))
+        assertEquals("+91 98765 43210 ext. 12", PhoneNumbers.withCountryCode("98765 43210 ext. 12", "IN"))
+        assertTrue(PhoneNumbers.withCountryCode("12345678", "IN").startsWith("+91"))
+        // Short and service codes are only dialled as they are.
+        assertEquals("121", PhoneNumbers.withCountryCode("+91 121", "IN"))
+        assertEquals("*123#", PhoneNumbers.withCountryCode("*123#", "IN"))
+    }
+
+    @Test
+    fun `a typed plus and code names the country`() {
+        assertEquals(44 to "7700 900123", CallingCodes.split("+44 7700 900123"))
+        assertNull(CallingCodes.split("+4"))
+        assertEquals("GB" to "7700 900123", PhoneNumbers.parts("+44 7700 900123", "IN"))
+        assertEquals("IN" to "98765 43210", PhoneNumbers.parts("98765 43210", "IN"))
+        assertEquals("US", CallingCodes.region(1))
+        assertEquals("CA", CallingCodes.region(1, preferred = "CA"))
+        assertEquals(91, CallingCodes.of("in"))
+        assertEquals("\uD83C\uDDEE\uD83C\uDDF3", CallingCodes.flag("IN"))
+    }
 }

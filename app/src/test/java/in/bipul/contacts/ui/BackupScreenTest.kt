@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
 /** The Backup screen: Android's last backup, and "Back up now" saving a full backup file. */
@@ -78,10 +79,13 @@ class BackupScreenTest {
         val target = Uri.parse("content://backup.test/private-contacts-backup.json")
         val file = ByteArrayOutputStream()
         shadowOf(app.contentResolver).registerOutputStream(target, file)
+        shadowOf(app.contentResolver).registerInputStreamSupplier(target) { ByteArrayInputStream(file.toByteArray()) }
         compose.onNodeWithText("Organise").performClick()
         compose.onNodeWithText("Backup").performClick()
         waitForText("Automatic backup")
         compose.onNodeWithText("Automatic backup").performClick()
+        waitForText("New backup file")
+        compose.onNodeWithText("New backup file").performClick()
         val request = shadowOf(compose.activity).nextStartedActivityForResult
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, request.intent.action)
         assertEquals("private-contacts-backup.json", request.intent.getStringExtra(Intent.EXTRA_TITLE))
@@ -89,7 +93,7 @@ class BackupScreenTest {
 
         compose.waitUntil(5_000) { app.backup.current.fileAt > 0 }
         assertTrue(file.toString(Charsets.UTF_8.name()).contains("Rahul"))
-        waitForText("Saving to private-contacts-backup.json", substring = true)
+        waitForText("Syncing with private-contacts-backup.json", substring = true)
         compose.onNodeWithText("Back up over mobile data").assertExists()
     }
 

@@ -9,6 +9,7 @@ import `in`.bipul.contacts.data.ContactStore
 import `in`.bipul.contacts.data.Phone
 import `in`.bipul.contacts.data.Settings
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -16,97 +17,158 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
-import java.io.OutputStream
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class AutoBackupTest {
 
     private val context = RuntimeEnvironment.getApplication()
-    private val store = ContactStore(context, "auto-backup-test.db")
     private val settings = Settings(context.getSharedPreferences("auto-backup-test", Context.MODE_PRIVATE))
-    private val status = BackupStatus(File(context.filesDir, "status"))
-    private val target = Uri.parse("content://backup.test/private-contacts-backup.json")
-    private val saved = mutableListOf<ByteArrayOutputStream>()
     private var wifi = true
+    private var writes = 0
+    private var clock = 1_700_000_000_000L
 
-    @Before
-    fun files() {
-        shadowOf(context.contentResolver).registerOutputStreamSupplier(target) { ByteArrayOutputStream().also(saved::add) }
+    /** A file in Drive: every phone reads and writes the same one. */
+    private fun cloudFile(name: String): Uri {
+        val uri = Uri.parse("content://backup.test/$name")
+        val file = File(context.cacheDir, name)
+        shadowOf(context.contentResolver).registerOutputStreamSupplier(uri) {
+            writes++
+            FileOutputStream(file)
+        }
+        shadowOf(context.contentResolver).registerInputStreamSupplier(uri) {
+            if (file.exists()) FileInputStream(file) else ByteArrayInputStream(ByteArray(0))
+        }
+        return uri
     }
 
-    private fun TestScope.autoBackup() = AutoBackup(context, store, settings, status, backgroundScope, onWifi = { wifi })
+    private fun cloudText(name: String) = File(context.cacheDir, name).readText()
 
-    private fun lastFile() = saved.last().toString(Charsets.UTF_8.name())
+    /** One of the user's phones: its own contacts and backup status, everything run on the test's clock. */
+    private inner class Device(name: String, test: TestScope) {
+        val store = ContactStore(context, "$name.db", StandardTestDispatcher(test.testScheduler)) { clock }
+        val status = BackupStatus(File(context.filesDir, "$name-status"))
+        val auto = AutoBackup(context, store, settings, status, test.backgroundScope, onWifi = { wifi }, clock = { clock })
+        fun names() = store.current.contacts.map { it.givenName }.sorted()
+    }
 
     @Test
-    fun `it saves right away, then a few seconds after each change, and only when something changed`() = runTest {
-        store.save(Contact(givenName = "Rahul", phones = listOf(Phone("98765 43210"))))
-        val auto = autoBackup()
-        auto.start()
-        assertTrue(auto.turnOn(target))
+    fun `the first sync writes every contact, then each change a few seconds later, and only when something changed`() = runTest {
+        val uri = cloudFile("backup.json")
+        val phone = Device("phone", this)
+        phone.store.save(Contact(givenName = "Rahul", phones = listOf(Phone("+91 98765 43210"))))
+        phone.auto.start()
+        assertTrue(phone.auto.turnOn(uri, existing = false))
         runCurrent()
-        assertEquals(1, saved.size)
-        assertTrue(lastFile().contains("Rahul"))
+        assertEquals(1, writes)
+        assertTrue(cloudText("backup.json").contains("Rahul"))
 
         advanceTimeBy(AutoBackup.DELAY + 1)
-        assertEquals("the same contacts aren't written again", 1, saved.size)
+        assertEquals("the same contacts aren't written again", 1, writes)
 
-        store.save(Contact(givenName = "Priya"))
+        phone.store.save(Contact(givenName = "Priya"))
         advanceTimeBy(AutoBackup.DELAY - 100)
-        assertEquals("still waiting for more changes", 1, saved.size)
+        assertEquals("still waiting for more changes", 1, writes)
         advanceTimeBy(200)
-        assertEquals(2, saved.size)
-        assertTrue(lastFile().contains("Priya"))
-        assertEquals(2, status.current.fileContacts)
+        assertEquals(2, writes)
+        assertTrue(cloudText("backup.json").contains("Priya"))
+        assertEquals(2, phone.status.current.fileContacts)
     }
 
     @Test
-    fun `with mobile data off, a save waits for Wi-Fi but never for the charger`() = runTest {
+    fun `two phones syncing through one file end up with the same contacts, edits and deletions`() = runTest {
+        val uri = cloudFile("shared.json")
+        val a = Device("a", this)
+        val b = Device("b", this)
+        a.store.save(Contact(givenName = "Rahul"))
+        a.auto.turnOn(uri, existing = false)
+        runCurrent()
+        b.store.save(Contact(givenName = "Priya"))
+        b.auto.turnOn(uri, existing = true)
+        runCurrent()
+        assertEquals(listOf("Priya", "Rahul"), b.names())
+        assertTrue(a.auto.sync())
+        assertEquals(listOf("Priya", "Rahul"), a.names())
+
+        clock += 1_000
+        a.store.save(a.store.current.contacts.single { it.givenName == "Rahul" }.copy(notes = "Cousin"))
+        assertTrue(a.auto.sync())
+        assertTrue(b.auto.sync())
+        assertEquals("Cousin", b.store.current.contacts.single { it.givenName == "Rahul" }.notes)
+
+        clock += 1_000
+        b.store.moveToTrash(b.store.current.contacts.filter { it.givenName == "Priya" }.map { it.id })
+        b.store.emptyTrash()
+        assertTrue(b.auto.sync())
+        assertTrue(a.auto.sync())
+        assertTrue(b.auto.sync())
+        assertEquals(listOf("Rahul"), a.names())
+        assertEquals(listOf("Rahul"), b.names())
+    }
+
+    @Test
+    fun `with mobile data off, a sync waits for Wi-Fi but never for the charger`() = runTest {
         settings.update { it.copy(backupOverMobileData = false) }
         wifi = false
-        store.save(Contact(givenName = "Rahul"))
-        val auto = autoBackup()
-        auto.turnOn(target)
+        val uri = cloudFile("wifi.json")
+        val phone = Device("phone", this)
+        phone.store.save(Contact(givenName = "Rahul"))
+        phone.auto.turnOn(uri, existing = false)
         runCurrent()
-        assertTrue(saved.isEmpty())
-        assertTrue(status.current.autoWaiting)
-        val job = context.getSystemService(JobScheduler::class.java).allPendingJobs.single()
-        @Suppress("DEPRECATION")
-        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.networkType)
-        assertFalse(job.isRequireCharging)
+        assertEquals(0, writes)
+        assertTrue(phone.status.current.autoWaiting)
+        val jobs = context.getSystemService(JobScheduler::class.java).allPendingJobs
+        for (job in jobs) {
+            @Suppress("DEPRECATION")
+            assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.networkType)
+            assertFalse(job.isRequireCharging)
+        }
+        assertEquals("one job for Wi-Fi, one hourly", listOf(false, true), jobs.map { it.isPeriodic }.sorted())
 
-        auto.saveWaiting() // the job's work, once Wi-Fi is there
-        assertEquals(1, saved.size)
-        assertFalse(status.current.autoWaiting)
+        phone.auto.syncFromJob()
+        assertEquals(1, writes)
+        assertFalse(phone.status.current.autoWaiting)
     }
 
     @Test
-    fun `a file that can't be written any more shows as failed until another is chosen`() = runTest {
-        val gone = Uri.parse("content://backup.test/deleted.json")
-        shadowOf(context.contentResolver).registerOutputStreamSupplier(gone) {
-            object : OutputStream() {
-                override fun write(b: Int) = throw IOException("deleted")
-            }
+    fun `a file that isn't a backup is left as it is`() = runTest {
+        val uri = Uri.parse("content://backup.test/shopping.json")
+        shadowOf(context.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream("""{"shopping": ["milk"]}""".toByteArray()) }
+        shadowOf(context.contentResolver).registerOutputStreamSupplier(uri) {
+            writes++
+            ByteArrayOutputStream()
         }
-        store.save(Contact(givenName = "Rahul"))
-        val auto = autoBackup()
-        auto.turnOn(gone)
+        val phone = Device("phone", this)
+        phone.store.save(Contact(givenName = "Rahul"))
+        phone.auto.turnOn(uri, existing = true)
         runCurrent()
-        assertTrue(status.current.autoFailed)
+        assertEquals(0, writes)
+        assertTrue(phone.status.current.autoFailed)
+        assertTrue(phone.status.current.autoNotBackup)
+    }
 
-        auto.turnOn(target)
+    @Test
+    fun `a synced file that reads empty isn't overwritten with this phone's contacts alone`() = runTest {
+        val uri = cloudFile("offline.json")
+        val phone = Device("phone", this)
+        phone.store.save(Contact(givenName = "Rahul"))
+        phone.auto.turnOn(uri, existing = false)
         runCurrent()
-        assertFalse(status.current.autoFailed)
-        assertEquals(1, saved.size)
+        assertEquals(1, writes)
+
+        File(context.cacheDir, "offline.json").writeText("")
+        assertFalse(phone.auto.sync())
+        assertEquals(1, writes)
+        assertTrue(phone.status.current.autoFailed)
     }
 }

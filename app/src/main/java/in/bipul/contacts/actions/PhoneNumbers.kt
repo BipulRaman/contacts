@@ -32,6 +32,38 @@ object PhoneNumbers {
         }
     }
 
+    /**
+     * A number as it's saved: with its country code, "+91 98765 43210". [region] is the country picked
+     * for it, used unless the number starts with "+" and a code of its own. Extensions and pauses stay;
+     * short and service codes (121, 1912, *123#) stay as typed, as they're only dialled that way.
+     */
+    fun withCountryCode(number: String, region: String): String {
+        val n = number.trim()
+        val main = main(n)
+        if (main.isEmpty() || main.startsWith("*") || main.startsWith("#")) return n
+        val rest = n.substring(main.length)
+        val split = CallingCodes.split(main)
+        if (split == null && main.startsWith("+")) return format(main, region) + rest
+        val country = split?.let { CallingCodes.region(it.first, region) } ?: region.uppercase(Locale.ROOT)
+        val national = split?.second ?: main
+        val international = e164(national, country) ?: when {
+            digits(national).length < MIN_DIGITS -> return national + rest
+            else -> {
+                val code = CallingCodes.of(country) ?: return n
+                // "+44 07700…": the 0 is only dialled at home.
+                val local = national.trim().let { if (CallingCodes.hasTrunkZero(country)) it.removePrefix("0").trimStart() else it }
+                "+$code $local"
+            }
+        }
+        return format(international, country) + rest
+    }
+
+    /** How the editor shows a number: its country (from its "+code", else [default]) and what follows the code. */
+    fun parts(number: String, default: String): Pair<String, String> {
+        val split = CallingCodes.split(number) ?: return default.uppercase(Locale.ROOT) to number
+        return (CallingCodes.region(split.first, default) ?: default.uppercase(Locale.ROOT)) to split.second
+    }
+
     /** What WhatsApp's links take: the full international number as digits, no +. */
     fun whatsApp(number: String, country: String): String? =
         e164(number, country)?.substring(1) ?: digits(main(number)).takeIf { it.length >= 7 }
@@ -60,16 +92,21 @@ object PhoneNumbers {
         return n >= 8 && da.takeLast(n) == db.takeLast(n)
     }
 
-    /** The country for numbers saved without a code: the setting, else the SIM's, the network's or the language's. */
+    /** The country for numbers saved without a code: the setting, else the SIM's or the network's, else India. */
     fun defaultCountry(context: Context, setting: String): String =
         setting.uppercase(Locale.ROOT).takeIf { it.length == 2 } ?: detectedCountry(context)
 
+    /** The SIM's country, else the network's; India on a phone or tablet without either (the language says little about it). */
     fun detectedCountry(context: Context): String {
         val telephony = context.getSystemService(TelephonyManager::class.java)
         return sequenceOf(
             runCatching { telephony?.simCountryIso }.getOrNull(),
             runCatching { telephony?.networkCountryIso }.getOrNull(),
-            Locale.getDefault().country,
-        ).map { it.orEmpty().uppercase(Locale.ROOT) }.firstOrNull { it.length == 2 } ?: "US"
+        ).map { it.orEmpty().uppercase(Locale.ROOT) }.firstOrNull { it.length == 2 } ?: FALLBACK_COUNTRY
     }
+
+    const val FALLBACK_COUNTRY = "IN"
+
+    /** Fewer digits than this, and not a valid number: a short or service code (121, 1912). */
+    private const val MIN_DIGITS = 6
 }

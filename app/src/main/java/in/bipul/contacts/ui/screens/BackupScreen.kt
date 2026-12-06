@@ -3,11 +3,13 @@ package `in`.bipul.contacts.ui.screens
 import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -42,12 +45,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,10 +147,12 @@ private fun StatusHeader(backup: BackupState, needsLock: Boolean) {
     val done = R.drawable.ic_cloud_done
     val warning = R.drawable.ic_warning
     val status = when {
+        backup.autoFailed && backup.autoNotBackup ->
+            Status(Depth.Warning, warning, stringResource(R.string.auto_backup_not_backup_title), stringResource(R.string.auto_backup_not_backup_text, autoFile(backup)))
         backup.autoFailed ->
-            Status(Depth.Warning, warning, stringResource(R.string.auto_backup_failed_title), stringResource(R.string.auto_backup_failed_text, backup.autoName))
+            Status(Depth.Warning, warning, stringResource(R.string.auto_backup_failed_title), stringResource(R.string.auto_backup_failed_text, autoFile(backup)))
         backup.autoOn && backup.autoWaiting ->
-            Status(Depth.Message, R.drawable.ic_backup, stringResource(R.string.auto_backup_waiting_title), stringResource(R.string.auto_backup_waiting_text, backup.autoName))
+            Status(Depth.Message, R.drawable.ic_backup, stringResource(R.string.auto_backup_waiting_title), stringResource(R.string.auto_backup_waiting_text, autoFile(backup)))
         backup.autoOn && backup.fileAt > 0 -> Status(Depth.Success, done, stringResource(R.string.backup_done_title), lastSaved(backup))
         needsLock -> Status(Depth.Warning, warning, stringResource(R.string.backup_lock_title), stringResource(R.string.backup_lock_text))
         backup.problem == BackupProblem.TOO_BIG ->
@@ -176,31 +183,46 @@ private fun StatusHeader(backup: BackupState, needsLock: Boolean) {
     }
 }
 
-/** "Last saved: Today, 9:14 PM · 128 contacts". */
+/** "Last synced: Today, 9:14 PM · 128 contacts" (or "Last saved" for a file saved by hand). */
 @Composable
 private fun lastSaved(backup: BackupState) =
-    stringResource(R.string.backup_file_last, formatWhen(backup.fileAt)) + " · " +
+    stringResource(if (backup.autoOn) R.string.auto_backup_last else R.string.backup_file_last, formatWhen(backup.fileAt)) + " · " +
         pluralStringResource(R.plurals.backup_file_contacts, backup.fileContacts, backup.fileContacts)
+
+/** "private-contacts-backup.json in Drive", "… on this phone", or just the name when the app can't be told. */
+@Composable
+private fun autoFile(backup: BackupState) = when {
+    AutoBackup.isOnThePhone(backup.autoUri) -> stringResource(R.string.auto_backup_on_phone, backup.autoName)
+    backup.autoWhere.isNotEmpty() -> stringResource(R.string.auto_backup_in, backup.autoName, backup.autoWhere)
+    else -> backup.autoName
+}
 
 @Composable
 private fun phoneBackup(backup: BackupState) =
     stringResource(if (backup.encrypted) R.string.backup_done_encrypted else R.string.backup_done_detail, formatWhen(backup.backedUpAt))
 
-/** The backup file: saved automatically after every change (over mobile data or only on Wi-Fi), or now; and restoring one. */
+/**
+ * The backup file: synced automatically a few seconds after every change (over mobile data, or only
+ * on Wi-Fi) with phones that use the same file, or saved now; and restoring one.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FileBackupCard(backup: BackupState, prefs: Preferences, hasContacts: Boolean) {
     val app = LocalAppState.current
     val notKept = stringResource(R.string.auto_backup_not_kept)
-    val cantSave = stringResource(R.string.export_failed)
-    val pick = rememberLauncherForActivityResult(CreateFile()) { uri ->
-        if (uri != null && !app.app.autoBackup.turnOn(uri)) app.say(notKept)
+    val cantOpen = stringResource(R.string.export_failed)
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val create = rememberLauncherForActivityResult(CreateFile()) { uri ->
+        if (uri != null && !app.app.autoBackup.turnOn(uri, existing = false)) app.say(notKept)
     }
-    fun chooseFile() {
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !app.app.autoBackup.turnOn(uri, existing = true)) app.say(notKept)
+    }
+    fun launch(picker: () -> Unit) {
         try {
-            pick.launch(AutoBackup.FILE_NAME to AutoBackup.MIME_TYPE)
+            picker()
         } catch (e: ActivityNotFoundException) {
-            app.say(cantSave)
+            app.say(cantOpen)
         }
     }
     BackupCard {
@@ -208,15 +230,16 @@ private fun FileBackupCard(backup: BackupState, prefs: Preferences, hasContacts:
         SwitchRow(
             title = stringResource(R.string.auto_backup),
             detail = when {
-                backup.autoFailed -> stringResource(R.string.auto_backup_failed, backup.autoName)
-                backup.autoOn && backup.autoWaiting -> stringResource(R.string.auto_backup_waiting, backup.autoName)
-                backup.autoOn -> stringResource(R.string.auto_backup_on, backup.autoName)
+                backup.autoFailed && backup.autoNotBackup -> stringResource(R.string.auto_backup_not_backup, autoFile(backup))
+                backup.autoFailed -> stringResource(R.string.auto_backup_failed, autoFile(backup))
+                backup.autoOn && backup.autoWaiting -> stringResource(R.string.auto_backup_waiting, autoFile(backup))
+                backup.autoOn -> stringResource(R.string.auto_backup_on, autoFile(backup))
                 else -> stringResource(R.string.auto_backup_off)
             },
             checked = backup.autoOn,
             error = backup.autoFailed,
-            onClick = if (backup.autoFailed) ::chooseFile else null,
-        ) { on -> if (on) chooseFile() else app.app.autoBackup.turnOff() }
+            onClick = if (backup.autoFailed) { { choosing = true } } else null,
+        ) { on -> if (on) choosing = true else app.app.autoBackup.turnOff() }
         if (backup.autoOn) {
             SwitchRow(
                 title = stringResource(R.string.mobile_data),
@@ -224,7 +247,7 @@ private fun FileBackupCard(backup: BackupState, prefs: Preferences, hasContacts:
                 checked = prefs.backupOverMobileData,
             ) { on ->
                 app.settings.update { it.copy(backupOverMobileData = on) }
-                if (on) app.app.autoBackup.mobileDataAllowed()
+                app.app.autoBackup.mobileDataChanged()
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -243,9 +266,72 @@ private fun FileBackupCard(backup: BackupState, prefs: Preferences, hasContacts:
         }
         Text(stringResource(R.string.backup_file_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (choosing) {
+        AutoBackupDialog(
+            onNew = { launch { create.launch(AutoBackup.FILE_NAME to AutoBackup.MIME_TYPE) } },
+            // Any file type: Drive and others don't all call a .json file "application/json". It's checked before use.
+            onExisting = { launch { open.launch(arrayOf("*/*")) } },
+            onDismiss = { choosing = false },
+        )
+    }
 }
 
-/** Android's own backup: its status, how it works, and the way to the phone's settings for it. */
+/** A new file for this phone, or the one the user's other phone syncs with (to keep both in sync). */
+@Composable
+private fun AutoBackupDialog(onNew: () -> Unit, onExisting: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Glyph(R.drawable.ic_backup, null) },
+        title = { Text(stringResource(R.string.auto_backup)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ChoiceRow(R.drawable.ic_add, stringResource(R.string.auto_backup_new), stringResource(R.string.auto_backup_new_detail)) {
+                    onDismiss()
+                    onNew()
+                }
+                ChoiceRow(R.drawable.ic_smartphone, stringResource(R.string.auto_backup_existing), stringResource(R.string.auto_backup_existing_detail)) {
+                    onDismiss()
+                    onExisting()
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun ChoiceRow(@DrawableRes icon: Int, title: String, detail: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * The phone's own backup screen, which shows its Google account and has Back up now: Android's
+ * Settings entry for it, else Google's screen directly, else Settings.
+ */
+private fun openBackupSettings(open: (Intent) -> Boolean) {
+    listOf(
+        Intent("com.android.settings.BACKUP_SETTINGS"),
+        Intent().setComponent(ComponentName("com.google.android.gms", "com.google.android.gms.backup.component.BackupSettingsActivity")),
+        Intent(Settings.ACTION_SETTINGS),
+    ).firstOrNull(open)
+}
+
+/** Android's own backup: its status, how it works, and the way to the phone's backup screen. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhoneBackupCard(backup: BackupState, needsLock: Boolean) {
@@ -266,7 +352,7 @@ private fun PhoneBackupCard(backup: BackupState, needsLock: Boolean) {
                     Text(stringResource(R.string.set_screen_lock))
                 }
             }
-            OutlinedButton(onClick = { app.actions.open(Intent(Settings.ACTION_SETTINGS)) }) { Text(stringResource(R.string.open_settings)) }
+            OutlinedButton(onClick = { openBackupSettings(app.actions::open) }) { Text(stringResource(R.string.backup_settings)) }
         }
     }
 }

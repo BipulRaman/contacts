@@ -81,8 +81,10 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
         val photos = remember { PhotoCache(app.store.photos) }
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
         LifecycleResumeEffect(Unit) {
-            // Android may have backed the app up (in a process of its own) while it was away.
+            // Android may have backed the app up (in a process of its own) while it was away, and the
+            // user's other phone may have changed contacts.
             scope.launch(Dispatchers.IO) { app.backup.refresh() }
+            app.autoBackup.syncSoon()
             onPauseOrDispose { }
         }
 

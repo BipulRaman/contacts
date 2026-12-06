@@ -28,15 +28,20 @@ data class BackupState(
     val notEncryptedAt: Long = 0,
     /** When they last didn't fit Android's quota. */
     val tooBigAt: Long = 0,
-    /** When a backup file of every contact was last saved here (by hand or automatically), and how many contacts it held. */
+    /** When a backup file of every contact was last saved here (by hand, or synced automatically), and how many contacts it held. */
     val fileAt: Long = 0,
     val fileContacts: Int = 0,
-    /** Automatic backup's file (empty: off), its name, and a fingerprint of what it last saved. */
+    /** Automatic backup and sync's file (empty: off), its name, and the app it's in ("Drive"; empty if unknown). */
     val autoUri: String = "",
     val autoName: String = "",
-    val autoHash: String = "",
-    /** When automatic backup last failed to write its file (0: the last save worked). */
+    val autoWhere: String = "",
+    /** The file was picked as the one another phone already syncs with, rather than created here. */
+    val autoExisting: Boolean = false,
+    /** The file has been read or written at least once: from then on it's never empty. */
+    val autoSynced: Boolean = false,
+    /** When syncing with the file last failed (0: the last sync worked), and whether because it isn't a backup at all. */
     val autoFailedAt: Long = 0,
+    val autoNotBackup: Boolean = false,
     /** Changes are waiting for Wi-Fi (mobile data is off for backups). */
     val autoWaiting: Boolean = false,
 ) {
@@ -87,19 +92,23 @@ class BackupStatus(dir: File) {
 
     fun recordFile(now: Long, contacts: Int) = update { it.copy(fileAt = now, fileContacts = contacts) }
 
-    /** Automatic backup now saves to [uri]: the next save writes it whatever it last saved elsewhere. */
-    fun startAuto(uri: String, name: String) =
-        update { it.copy(autoUri = uri, autoName = name, autoHash = "", autoFailedAt = 0, autoWaiting = false) }
+    /** Automatic backup and sync now use [uri]: a new file, or ([existing]) the one another phone syncs with. */
+    fun startAuto(uri: String, name: String, where: String, existing: Boolean) = update {
+        it.copy(
+            autoUri = uri, autoName = name, autoWhere = where, autoExisting = existing,
+            autoSynced = false, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false,
+        )
+    }
 
-    fun stopAuto() = update { it.copy(autoUri = "", autoName = "", autoHash = "", autoFailedAt = 0, autoWaiting = false) }
+    fun stopAuto() = update {
+        it.copy(autoUri = "", autoName = "", autoWhere = "", autoExisting = false, autoSynced = false, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false)
+    }
 
-    fun recordAutoSave(now: Long, contacts: Int, hash: String) =
-        update { it.copy(fileAt = now, fileContacts = contacts, autoHash = hash, autoFailedAt = 0, autoWaiting = false) }
+    /** A sync worked: the file holds every contact here, as of [now]. */
+    fun recordAutoSave(now: Long, contacts: Int) =
+        update { it.copy(fileAt = now, fileContacts = contacts, autoSynced = true, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false) }
 
-    /** Nothing new to save: whatever was waiting for Wi-Fi is already in the file. */
-    fun recordAutoUnchanged() = update { it.copy(autoWaiting = false) }
-
-    fun recordAutoFailed(now: Long) = update { it.copy(autoFailedAt = now, autoWaiting = false) }
+    fun recordAutoFailed(now: Long, notBackup: Boolean = false) = update { it.copy(autoFailedAt = now, autoNotBackup = notBackup, autoWaiting = false) }
 
     fun recordAutoWaiting() = update { it.copy(autoWaiting = true) }
 
@@ -136,8 +145,11 @@ class BackupStatus(dir: File) {
             fileContacts = long(FILE_CONTACTS).toInt(),
             autoUri = p.getProperty(AUTO_URI).orEmpty(),
             autoName = p.getProperty(AUTO_NAME).orEmpty(),
-            autoHash = p.getProperty(AUTO_HASH).orEmpty(),
+            autoWhere = p.getProperty(AUTO_WHERE).orEmpty(),
+            autoExisting = p.getProperty(AUTO_EXISTING) == "true",
+            autoSynced = p.getProperty(AUTO_SYNCED) == "true",
             autoFailedAt = long(AUTO_FAILED),
+            autoNotBackup = p.getProperty(AUTO_NOT_BACKUP) == "true",
             autoWaiting = p.getProperty(AUTO_WAITING) == "true",
         )
     }
@@ -152,8 +164,11 @@ class BackupStatus(dir: File) {
         p.setProperty(FILE_CONTACTS, s.fileContacts.toString())
         p.setProperty(AUTO_URI, s.autoUri)
         p.setProperty(AUTO_NAME, s.autoName)
-        p.setProperty(AUTO_HASH, s.autoHash)
+        p.setProperty(AUTO_WHERE, s.autoWhere)
+        p.setProperty(AUTO_EXISTING, s.autoExisting.toString())
+        p.setProperty(AUTO_SYNCED, s.autoSynced.toString())
         p.setProperty(AUTO_FAILED, s.autoFailedAt.toString())
+        p.setProperty(AUTO_NOT_BACKUP, s.autoNotBackup.toString())
         p.setProperty(AUTO_WAITING, s.autoWaiting.toString())
         file.parentFile?.mkdirs()
         val temp = File(file.path + ".tmp")
@@ -173,8 +188,11 @@ class BackupStatus(dir: File) {
         const val FILE_CONTACTS = "file.contacts"
         const val AUTO_URI = "auto.uri"
         const val AUTO_NAME = "auto.name"
-        const val AUTO_HASH = "auto.hash"
+        const val AUTO_WHERE = "auto.where"
+        const val AUTO_EXISTING = "auto.existing"
+        const val AUTO_SYNCED = "auto.synced"
         const val AUTO_FAILED = "auto.failed"
+        const val AUTO_NOT_BACKUP = "auto.notBackup"
         const val AUTO_WAITING = "auto.waiting"
     }
 }

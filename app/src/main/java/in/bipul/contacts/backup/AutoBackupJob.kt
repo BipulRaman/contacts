@@ -6,7 +6,7 @@ import `in`.bipul.contacts.contactsApp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Saves the automatic backup that was waiting for Wi-Fi (mobile data is off for backups). */
+/** Syncs in the background: once Wi-Fi is back (mobile data off for backups), and hourly. */
 class AutoBackupJob : JobService() {
 
     private var work: Job? = null
@@ -14,7 +14,7 @@ class AutoBackupJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = contactsApp
         work = app.scope.launch {
-            app.autoBackup.saveWaiting()
+            app.autoBackup.syncFromJob()
             jobFinished(params, false)
         }
         return true

@@ -14,7 +14,7 @@ Apps that hold Android's contacts permission (WhatsApp, Telegram, Truecaller, so
 
 - **No internet permission and no contacts permission.** It only declares `CALL_PHONE` (asked the first time you tap Call; refuse it and calls open in the dialer), `POST_NOTIFICATIONS` (for Caller ID on Android 13+) and `ACCESS_NETWORK_STATE` (granted without asking; it only lets automatic backups tell Wi-Fi from mobile data, and can't connect to anything). A test keeps that list from growing.
 - **Contacts leave the app only when you send them:** export, share, or a backup (below). The export dialog reminds you that anyone with the file can read it.
-- **Backups.** Contacts and photos go into Android's cloud backup only when it's end-to-end encrypted with your screen lock, and into device-to-device transfers to a new phone. Unencrypted backups skip them. **Organise → Backup** shows when Android last backed them up, or what's stopping it. **Automatic backup** saves them to a file you pick (Google Drive, OneDrive or the phone) a few seconds after every change, and **Back up now** saves one wherever you choose. Backup files aren't encrypted, so keep them somewhere private.
+- **Backups.** Contacts and photos go into Android's cloud backup only when it's end-to-end encrypted with your screen lock, and into device-to-device transfers to a new phone. Unencrypted backups skip them. **Organise → Backup** shows when Android last backed them up, or what's stopping it. **Automatic backup** keeps them in a file you pick (Google Drive, OneDrive or the phone), synced a few seconds after every change and with your other phone if it uses the same file, and **Back up now** saves one wherever you choose. Backup files aren't encrypted, so keep them somewhere private.
 
 ### Move contacts from your phone
 
@@ -33,18 +33,20 @@ WhatsApp names a chat only after the numbers in the phone's contacts, so chats w
 ## Features
 
 - **Contacts list** like Google Contacts: search by any part of a name, company, email, note… (accents ignored), or by digits of a number in any format; favourites first, then A–Z with sticky letters; sort by first or last name and show "First Last" or "Last, First".
-- **One-tap actions.** **Call** places the call straight away (or opens the dialer, if you prefer, in Settings). **WhatsApp** opens the chat with the contact's default number, else their first mobile. Numbers saved without a country code use the country from Settings (by default the SIM's). Long-press either button to choose another number.
+- **One-tap actions.** **Call** places the call straight away (or opens the dialer, if you prefer, in Settings). **WhatsApp** opens the chat with the contact's default number, else their first mobile. Numbers are saved with their country code; old ones without one use the country from Settings (by default the SIM's, else India). Long-press either button to choose another number.
 - **Contact page.** Tap a number to call it, long-press to copy it or make it the default. Emails, addresses (opened in Maps) and websites open in their apps. Birthdays show the age.
 - **Editing** with every field Google Contacts has: name prefix, first, middle, last and suffix, phonetic names, nickname, company, job title and department, phones, emails, addresses, birthday and other dates (year optional), websites, relationships, notes, labels and a photo from the system photo picker (no storage permission). Leaving with unsaved changes asks first.
+- **Country codes**, as in Google Contacts: each phone number has its country's flag and code beside it (the country from Settings, by default the SIM's, else India). Tap it to pick another country, or type or paste a number with its own "+code" and the country switches to match. Every number is saved with its code ("+91 98765 43210"), except short codes such as 121 or \*123#, which only dial as they are.
 - **Select** contacts (long-press) to share, export, delete, star, add to a label or merge them.
 - **Labels:** create, rename, delete; add contacts to one, long-press one in it to take it out; share or export a whole label.
 - **Merge & fix** finds contacts sharing a full name, a number or an email, and merges each group into its richest contact (or dismisses it).
 - **Trash** keeps deleted contacts for 30 days. Deleting also offers Undo.
-- **Backup** (Organise or Settings): when your contacts were last backed up, or what's stopping it (no screen lock, over Android's 25 MB per app, a backup file that can't be written any more).
+- **Backup** (Organise or Settings): when your contacts were last backed up, or what's stopping it (no screen lock, over Android's 25 MB per app, a backup file that can't be reached any more).
   - **Automatic backup**: pick a file once (Google Drive, OneDrive or the phone) and every contact, with photos and labels, is saved to it a few seconds after any change. There's no waiting for charging or idle; Drive or OneDrive upload it as their own settings allow.
-  - **Back up over mobile data** (on by default): turn it off and saves to the cloud wait for Wi-Fi, still without needing the charger.
+  - **Sync between two phones**: on the second phone, turn on Automatic backup and choose **File from my other phone**, then pick the same file in Drive. Each phone then brings in the other's changes a few seconds after any change, when you open the app, and hourly in the background (for Caller ID): new contacts, edits (the later one wins), deletions and labels.
+  - **Back up over mobile data** (on by default): turn it off and syncing with the cloud waits for Wi-Fi, still without needing the charger.
   - **Back up now** saves a backup file wherever you choose, and **Restore** imports one.
-  - Android's own encrypted backup is shown too, with when it last ran.
+  - Android's own encrypted backup is shown too, with when it last ran; **Backup settings** opens the phone's backup screen, which shows its Google account and has **Back up now**.
 - **Caller ID** (Android 10+): shows the name when a private contact calls (see [Notes & limitations](#notes--limitations)).
 - **Settings:** sort and name format, light/dark/system theme, Material You colours (Android 12+), the country for numbers without a code, one-tap calling, WhatsApp or WhatsApp Business, Caller ID.
 - `.vcf` files opened or shared from any app (Files, Gmail, WhatsApp…) go to the import preview.
@@ -95,11 +97,11 @@ contacts/                                  # repo root: metadata only
       │  │  ├─ MainActivity.kt             # Compose host; .vcf files opened/shared from other apps
       │  │  ├─ data/
       │  │  │  ├─ Contact.kt               # the contact model (phones, emails, addresses, dates, labels…)
-      │  │  │  ├─ ContactStore.kt          # private SQLite store: save, star, labels, trash, merge, import
+      │  │  │  ├─ ContactStore.kt          # private SQLite store: save, star, labels, trash, merge, import, sync merging
       │  │  │  ├─ ContactJson.kt           # how a contact is stored (and backed up) as JSON
       │  │  │  ├─ Directory.kt             # list order, search, duplicate finding and merging
       │  │  │  ├─ Photos.kt                # contact photos: upright, square, 512 px JPEG
-      │  │  │  └─ Settings.kt              # preferences
+      │  │  │  └─ Settings.kt, Sync.kt     # preferences; what the sync file carries between phones
       │  │  ├─ formats/                    # import and export
       │  │  │  ├─ Formats.kt               # format detection, import/export entry points
       │  │  │  ├─ VCardReader.kt, VCardWriter.kt   # vCard 2.1 / 3.0 / 4.0
@@ -110,9 +112,10 @@ contacts/                                  # repo root: metadata only
       │  │  │  └─ ContactBuilder.kt, Dates.kt, TextDecoding.kt   # shared by the readers
       │  │  ├─ actions/
       │  │  │  ├─ QuickActions.kt          # call, dial, SMS, email, maps, web, WhatsApp intents; sharing as .vcf
-      │  │  │  └─ PhoneNumbers.kt          # country codes, formatting, matching numbers
+      │  │  │  ├─ PhoneNumbers.kt          # numbers saved with their country code, formatting, matching numbers
+      │  │  │  └─ CallingCodes.kt          # country calling codes and flags (from libphonenumber's metadata)
       │  │  ├─ callerid/                   # Caller ID: CallScreeningService + its notification
-      │  │  ├─ backup/                     # automatic backup files (+ Wi-Fi-only job), Auto Backup agent noting each run, backup status
+      │  │  ├─ backup/                     # automatic backup and sync between phones (+ background jobs), Auto Backup agent noting each run, backup status
       │  │  └─ ui/
       │  │     ├─ App.kt, Navigation.kt    # screens and back stack
       │  │     ├─ theme/Theme.kt           # Material 3 colours (+ Material You), 3D gradients
@@ -196,8 +199,9 @@ The APK lands at `app/build/outputs/apk/release/PrivateContacts-release.apk`. Wi
 ## Notes & limitations
 
 - **Android only** (8.0+).
-- **Only on this phone.** Contacts aren't synced to any account. Uninstalling the app or clearing its storage deletes them, so turn on **Automatic backup** (Organise → Backup) or keep an encrypted Android backup on.
-- **Android decides when its own backup runs**: about once a day, while the phone is idle, charging and on Wi-Fi. No app can change that, but the phone's backup settings can let it use mobile data or run it now. Apps aren't told when it happens, so Private Contacts notes each run itself; the Backup screen shows "Not backed up yet" until the first one. Android backs up at most 25 MB per app; it takes several hundred contact photos (each at most 512 px) to fill that, and the Backup screen says if it ever happens. Automatic backup has none of these limits.
+- **Only on this phone.** Contacts aren't synced to any account, only to the file you pick for **Automatic backup**. Uninstalling the app or clearing its storage deletes them, so turn on **Automatic backup** (Organise → Backup) or keep an encrypted Android backup on.
+- **Android decides when its own backup runs**: about once a day, while the phone is idle, charging and on Wi-Fi. No app can change that, start a backup, or see which Google account it uses, so **Backup settings** opens the phone's own backup screen, which can do all three. Apps aren't told when it happens either, so Private Contacts notes each run itself; the Backup screen shows "Not backed up yet" until the first one. Android backs up at most 25 MB per app; it takes several hundred contact photos (each at most 512 px) to fill that, and the Backup screen says if it ever happens. Automatic backup has none of these limits.
+- **Android's backup can't sync two phones**: it only restores once, when the app is installed, so syncing goes through the backup file instead. The phones need the same file (in the same Drive, say); Drive or OneDrive move it between them. Of two edits of one contact made on different phones before they synced, the later one wins, so keep the phones' clocks right. A picked file that isn't a Private Contacts backup is never overwritten, and a file that suddenly reads empty (Drive offline) isn't either.
 - **Other apps show numbers, not names**, for private contacts: WhatsApp, the phone app's incoming-call screen and call log, Messages. That's the point: they can't read these contacts.
 - **Caller ID** (Android 10+) makes the name visible anyway when a private contact calls: in **Settings → Caller ID**, make Private Contacts Android's **Caller ID & spam app**, and allow notifications. A notification then shows who's calling (on the lock screen just "A private contact is calling"). It never blocks, silences or rejects a call. Android allows one Caller ID & spam app at a time, so this replaces any other one you chose.
 - **Calls** use your phone app; with one-tap calling on, Private Contacts asks for the **Phone calls** permission the first time. Refuse and it opens the dialer instead.

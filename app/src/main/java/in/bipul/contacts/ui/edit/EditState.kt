@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
+import `in`.bipul.contacts.actions.PhoneNumbers
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactJson
 import `in`.bipul.contacts.data.Email
@@ -40,8 +41,17 @@ class EditState(contact: Contact, events: List<EventDraft>, moreFields: Boolean)
     var moreFields by mutableStateOf(moreFields)
     var notesOpen by mutableStateOf(false)
 
-    /** What's on screen as a contact (blank rows and unfinished dates dropped by [Contact.cleaned]). */
-    fun result(): Contact = contact.copy(events = events.mapNotNull { it.toEvent() }).cleaned()
+    /**
+     * What's on screen as a contact (blank rows and unfinished dates dropped by [Contact.cleaned]). Every
+     * number gets its country code: its own "+code", else [region]'s.
+     */
+    fun result(region: String): Contact = contact.copy(
+        phones = contact.phones.map { p ->
+            val number = PhoneNumbers.parts(p.number, region).second
+            p.copy(number = if (number.isBlank()) "" else PhoneNumbers.withCountryCode(p.number, region))
+        },
+        events = events.mapNotNull { it.toEvent() },
+    ).cleaned()
 
     /** Rows with a date that doesn't exist (31 February…). */
     fun invalidDates(): List<Int> = events.indices.filter { !events[it].isBlank && events[it].toEvent() == null }

@@ -46,6 +46,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,12 +101,14 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
     }
     val start = remember(screen) { original ?: blankContact(screen) }
     val form = rememberSaveable(saver = EditState.saver) { EditState.of(start) }
-    val unchanged = remember(start) { EditState.of(start).result() }
+    // Numbers typed without a country code get this one (Settings, else the SIM's, else India).
+    val country = remember { app.country() }
+    val unchanged = remember(start) { EditState.of(start).result(country) }
     var photo by remember { mutableStateOf<PhotoChange>(PhotoChange.Keep) }
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
     var badDates by remember { mutableStateOf(emptyList<Int>()) }
     var discard by rememberSaveable { mutableStateOf(false) }
-    val dirty = photo != PhotoChange.Keep || form.result() != unchanged
+    val dirty = photo != PhotoChange.Keep || form.result(country) != unchanged
 
     val close: () -> Unit = { if (dirty) discard = true else app.nav.pop() }
     BackHandler { close() }
@@ -133,7 +136,7 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
             app.say(resources.getString(R.string.invalid_date))
             return
         }
-        val result = form.result()
+        val result = form.result(country)
         if (result.isEmpty) {
             app.say(resources.getString(R.string.empty_contact))
             return
@@ -174,7 +177,7 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
             })
             NameFields(form)
             WorkFields(form)
-            PhoneFields(form)
+            PhoneFields(form, country)
             EmailFields(form)
             AddressFields(form)
             DateFields(form, badDates)
@@ -229,7 +232,7 @@ private fun Section(icon: Int?, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     value: String,
     onValue: (String) -> Unit,
     label: String,
@@ -375,20 +378,22 @@ private fun WorkFields(form: EditState) {
 private fun nextLabel(used: List<String>, order: List<String>) = order.firstOrNull { it !in used } ?: Labels.OTHER
 
 @Composable
-private fun PhoneFields(form: EditState) {
+private fun PhoneFields(form: EditState, country: String) {
     val phones = form.contact.phones
     Section(R.drawable.ic_call) {
         phones.forEachIndexed { i, p ->
-            Column {
-                Field(
-                    p.number, { form.contact = form.contact.copy(phones = phones.replaced(i, p.copy(number = it))) },
-                    stringResource(R.string.phone),
-                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    onRemove = {
-                        form.contact = form.contact.copy(phones = if (phones.size == 1) listOf(Phone("")) else phones.without(i))
-                    },
-                )
-                LabelChooser(p.label, Labels.PHONE) { form.contact = form.contact.copy(phones = phones.replaced(i, p.copy(label = it))) }
+            key(i) {
+                Column {
+                    PhoneNumberRow(
+                        number = p.number,
+                        defaultRegion = country,
+                        onNumber = { form.contact = form.contact.copy(phones = phones.replaced(i, p.copy(number = it))) },
+                        onRemove = {
+                            form.contact = form.contact.copy(phones = if (phones.size == 1) listOf(Phone("")) else phones.without(i))
+                        },
+                    )
+                    LabelChooser(p.label, Labels.PHONE) { form.contact = form.contact.copy(phones = phones.replaced(i, p.copy(label = it))) }
+                }
             }
         }
         AddButton(stringResource(R.string.add_phone)) {

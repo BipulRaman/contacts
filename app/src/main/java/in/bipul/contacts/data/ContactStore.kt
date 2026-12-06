@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import `in`.bipul.contacts.formats.ParsedContact
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +54,8 @@ data class ImportSummary(val added: Int, val skipped: Int)
 class ContactStore(
     context: Context,
     dbName: String? = DB_NAME,
+    /** Where the database work runs (tests run it on their own scheduler). */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val helper = Helper(context.applicationContext, dbName)
@@ -123,7 +126,7 @@ class ContactStore(
         if (label.isEmpty()) return@locked false
         val holders = state.value.all.filter { c -> c.labels.any { it.equals(old, ignoreCase = true) } }.map { it.id }
         transaction {
-            helper.writableDatabase.delete(LABELS, "$NAME = ?", arrayOf(old))
+            removeLabel(old, keepTrace = !old.equals(label, ignoreCase = true))
             insertLabels(listOf(label))
             update(holders, publish = false) { c ->
                 c.copy(labels = c.labels.map { if (it.equals(old, ignoreCase = true)) label else it }.distinctBy { it.lowercase() })
@@ -138,7 +141,7 @@ class ContactStore(
     suspend fun deleteLabel(name: String) = locked {
         val holders = state.value.all.filter { c -> c.labels.any { it.equals(name, ignoreCase = true) } }.map { it.id }
         transaction {
-            helper.writableDatabase.delete(LABELS, "$NAME = ?", arrayOf(name))
+            removeLabel(name, keepTrace = true)
             update(holders, publish = false) { c -> c.copy(labels = c.labels.filterNot { it.equals(name, ignoreCase = true) }) }
         }
         publish(state.value.all, state.value.labels.filterNot { it.equals(name, ignoreCase = true) })
@@ -221,7 +224,93 @@ class ContactStore(
     fun trashDaysLeft(c: Contact): Int =
         (TRASH_DAYS - TimeUnit.MILLISECONDS.toDays(now() - c.deleted)).toInt().coerceIn(0, TRASH_DAYS.toInt())
 
-    private suspend fun <T> locked(block: () -> T): T = withContext(Dispatchers.IO) {
+    /** Everything here as the sync file carries it to the user's other phones (photos read from disk). */
+    suspend fun syncSnapshot(): SyncSnapshot = locked {
+        SyncSnapshot(
+            contacts = state.value.all.map { SyncedContact(it, if (it.photo != 0L) photos.read(it.uid) else null) },
+            gone = readTimes(GONE, UID),
+            labels = readTimes(LABELS, NAME, CREATED),
+            goneLabels = readTimes(GONE_LABELS, NAME),
+        )
+    }
+
+    /**
+     * Brings in another phone's contacts, from the sync file. Of two versions of a contact the later
+     * edit wins; one deleted for good there is deleted here too, unless edited here since; and labels
+     * follow their latest creation or deletion. True if anything here changed.
+     */
+    suspend fun applySync(remote: SyncSnapshot): Boolean = locked {
+        val db = helper.writableDatabase
+        val gone = readTimes(GONE, UID)
+        val mine = state.value.all.associateByTo(HashMap()) { it.uid }
+        var changed = false
+        transaction {
+            for (item in remote.contacts) {
+                val theirs = item.contact
+                if (theirs.uid.isEmpty()) continue
+                val here = mine[theirs.uid]
+                if (here == null && (gone[theirs.uid] ?: -1L) >= theirs.updated) continue
+                if (here != null && theirs.updated <= here.updated) continue
+                var c = theirs.copy(id = here?.id ?: 0, photo = 0)
+                if (item.photo != null) {
+                    photos.write(c.uid, item.photo)
+                    c = c.copy(photo = theirs.updated.coerceAtLeast(1))
+                } else if (here != null) {
+                    photos.delete(c.uid)
+                }
+                c = put(c)
+                mine[c.uid] = c
+                changed = true
+            }
+            for ((uid, at) in remote.gone) {
+                val here = mine[uid]
+                // Edited here after it was deleted there: the edit wins.
+                if (here != null && here.updated > at) continue
+                if (here != null) {
+                    db.delete(CONTACTS, "$ID = ?", arrayOf(here.id.toString()))
+                    photos.delete(uid)
+                    mine.remove(uid)
+                    changed = true
+                }
+                if ((gone[uid] ?: -1L) < at) putTime(GONE, UID, uid, at)
+            }
+            if (syncLabels(remote)) changed = true
+        }
+        if (changed) publish(mine.values.sortedBy { it.id }, readTimes(LABELS, NAME, CREATED).keys.toList())
+        changed
+    }
+
+    /** A label lives if it was created (here or there) after it was last deleted (here or there). */
+    private fun syncLabels(remote: SyncSnapshot): Boolean {
+        val db = helper.writableDatabase
+        val created = readTimes(LABELS, NAME, CREATED)
+        val deleted = readTimes(GONE_LABELS, NAME)
+        for ((name, at) in remote.goneLabels) {
+            if ((deleted[name] ?: -1L) < at) {
+                putTime(GONE_LABELS, NAME, name, at)
+                deleted[name] = at
+            }
+        }
+        var changed = false
+        for (name in (created.keys + remote.labels.keys).distinctBy { it.lowercase() }) {
+            val born = maxOf(created[name] ?: -1L, remote.labels[name] ?: -1L)
+            val alive = born > (deleted[name] ?: -1L)
+            val here = name in created
+            if (alive && !here) {
+                db.insertWithOnConflict(LABELS, null, ContentValues().apply { put(NAME, name); put(CREATED, born) }, SQLiteDatabase.CONFLICT_IGNORE)
+                changed = true
+            } else if (!alive && here) {
+                db.delete(LABELS, "$NAME = ?", arrayOf(name))
+                changed = true
+            } else if (alive && created.getValue(name) < born) {
+                // Created on both phones: both keep the later time, so their files come out the same.
+                db.update(LABELS, ContentValues().apply { put(CREATED, born) }, "$NAME = ?", arrayOf(name))
+            }
+        }
+        return changed
+    }
+
+    private suspend fun <T> locked(block: () -> T): T = withContext(io) {
         mutex.withLock {
             if (!state.value.loaded) reload()
             block()
@@ -287,16 +376,23 @@ class ContactStore(
     private fun put(c: Contact): Contact {
         val values = ContentValues().apply { put(DATA, ContactJson.toJson(c).toString()) }
         val db = helper.writableDatabase
-        if (c.id == 0L) return c.copy(id = db.insertOrThrow(CONTACTS, null, values))
+        if (c.id == 0L) {
+            // Back after being deleted for good (an import, or a sync): it isn't gone any more.
+            db.delete(GONE, "$UID = ?", arrayOf(c.uid))
+            return c.copy(id = db.insertOrThrow(CONTACTS, null, values))
+        }
         db.update(CONTACTS, values, "$ID = ?", arrayOf(c.id.toString()))
         return c
     }
 
+    /** Deletes contacts for good, noting which and when, so syncing doesn't bring them back from another phone. */
     private fun deleteRows(contacts: List<Contact>) {
+        val t = now()
         transaction {
             for (c in contacts) {
                 helper.writableDatabase.delete(CONTACTS, "$ID = ?", arrayOf(c.id.toString()))
                 photos.delete(c.uid)
+                if (c.uid.isNotEmpty()) putTime(GONE, UID, c.uid, t)
             }
         }
     }
@@ -304,9 +400,32 @@ class ContactStore(
     private fun insertLabels(names: List<String>) {
         if (names.isEmpty()) return
         val db = helper.writableDatabase
+        val t = now()
         for (name in names) {
-            db.insertWithOnConflict(LABELS, null, ContentValues().apply { put(NAME, name) }, SQLiteDatabase.CONFLICT_IGNORE)
+            db.insertWithOnConflict(LABELS, null, ContentValues().apply { put(NAME, name); put(CREATED, t) }, SQLiteDatabase.CONFLICT_IGNORE)
+            db.delete(GONE_LABELS, "$NAME = ?", arrayOf(name))
         }
+    }
+
+    /** Takes a label off the list; [keepTrace] notes when, so syncing removes it on other phones too. */
+    private fun removeLabel(name: String, keepTrace: Boolean) {
+        helper.writableDatabase.delete(LABELS, "$NAME = ?", arrayOf(name))
+        if (keepTrace) putTime(GONE_LABELS, NAME, name, now())
+    }
+
+    /** Key → time from one of the tables; label names compare ignoring case. */
+    private fun readTimes(table: String, key: String, time: String = AT): MutableMap<String, Long> {
+        val out: MutableMap<String, Long> = if (key == NAME) SyncSnapshot.labelMap() else HashMap()
+        helper.readableDatabase.query(table, arrayOf(key, time), null, null, null, null, null).use { cursor ->
+            while (cursor.moveToNext()) out[cursor.getString(0)] = cursor.getLong(1)
+        }
+        return out
+    }
+
+    private fun putTime(table: String, key: String, value: String, at: Long) {
+        helper.writableDatabase.insertWithOnConflict(
+            table, null, ContentValues().apply { put(key, value); put(AT, at) }, SQLiteDatabase.CONFLICT_REPLACE,
+        )
     }
 
     private inline fun <T> transaction(block: () -> T): T {
@@ -321,13 +440,25 @@ class ContactStore(
 
     private fun newUid() = UUID.randomUUID().toString()
 
-    private class Helper(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 1) {
+    private class Helper(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE $CONTACTS ($ID INTEGER PRIMARY KEY AUTOINCREMENT, $DATA TEXT NOT NULL)")
-            db.execSQL("CREATE TABLE $LABELS ($NAME TEXT PRIMARY KEY COLLATE NOCASE)")
+            db.execSQL("CREATE TABLE $LABELS ($NAME TEXT PRIMARY KEY COLLATE NOCASE, $CREATED INTEGER NOT NULL DEFAULT 0)")
+            createSyncTables(db)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE $LABELS ADD COLUMN $CREATED INTEGER NOT NULL DEFAULT 0")
+                createSyncTables(db)
+            }
+        }
+
+        /** What was deleted for good, and when: syncing passes it on rather than bringing it back. */
+        private fun createSyncTables(db: SQLiteDatabase) {
+            db.execSQL("CREATE TABLE $GONE ($UID TEXT PRIMARY KEY, $AT INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE $GONE_LABELS ($NAME TEXT PRIMARY KEY COLLATE NOCASE, $AT INTEGER NOT NULL)")
+        }
     }
 
     companion object {
@@ -335,8 +466,13 @@ class ContactStore(
         const val TRASH_DAYS = 30L
         private const val CONTACTS = "contacts"
         private const val LABELS = "labels"
+        private const val GONE = "deleted_contacts"
+        private const val GONE_LABELS = "deleted_labels"
         private const val ID = "_id"
         private const val DATA = "data"
         private const val NAME = "name"
+        private const val CREATED = "created"
+        private const val UID = "uid"
+        private const val AT = "at"
     }
 }

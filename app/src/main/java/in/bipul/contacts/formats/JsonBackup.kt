@@ -2,6 +2,8 @@ package `in`.bipul.contacts.formats
 
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactJson
+import `in`.bipul.contacts.data.SyncSnapshot
+import `in`.bipul.contacts.data.SyncedContact
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -48,11 +50,67 @@ object JsonBackup {
         val contacts = (0 until array.length()).mapNotNull { array.optJSONObject(it) }.mapNotNull { o ->
             val contact = ContactJson.fromJson(o).copy(id = 0, photo = 0, deleted = 0).cleaned()
             if (contact.isEmpty) return@mapNotNull null
-            val photo = o.optString("photoData").takeIf { it.isNotEmpty() }?.let {
-                runCatching { Base64.getDecoder().decode(it) }.getOrNull()
-            }
-            ParsedContact(contact, photo)
+            ParsedContact(contact, photoData(o))
         }
         return ImportFile(ImportFormat.BACKUP, contacts, labels)
     }
+
+    /**
+     * The sync file the user's phones share: a full backup (Restore takes its contacts like any
+     * backup's) that also carries Trash, and what was deleted for good and when, for the other phones.
+     * Written in a fixed order, so the same contacts always make the same file.
+     */
+    fun writeSync(s: SyncSnapshot, exported: Instant = Instant.now(), photos: Boolean = true): String {
+        fun contacts(items: List<SyncedContact>) = JSONArray().apply {
+            for (item in items.sortedBy { it.contact.uid }) {
+                val o = ContactJson.toJson(item.contact.copy(photo = 0))
+                if (photos) item.photo?.let { o.put("photoData", Base64.getEncoder().encodeToString(it)) }
+                put(o)
+            }
+        }
+        fun times(m: Map<String, Long>) = JSONObject().apply {
+            for (key in m.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)) put(key, m.getValue(key))
+        }
+        val (trash, active) = s.contacts.partition { it.contact.inTrash }
+        return JSONObject()
+            .put("format", FORMAT)
+            .put("version", 1)
+            .put("exported", exported.toString())
+            .put("labels", JSONArray(s.labels.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)))
+            .put("contacts", contacts(active))
+            .put("trash", contacts(trash))
+            .put("sync", JSONObject().put("deleted", times(s.gone)).put("labels", times(s.labels)).put("deletedLabels", times(s.goneLabels)))
+            .toString(2)
+    }
+
+    /** A sync file. Any full backup reads as one: a backup from before syncing just has no deletions to pass on. */
+    fun readSync(text: String): SyncSnapshot {
+        val root = try {
+            JSONObject(text.trim())
+        } catch (e: JSONException) {
+            throw UnreadableFileException()
+        }
+        if (root.optString("format") != FORMAT) throw UnreadableFileException()
+        fun contacts(key: String, trash: Boolean): List<SyncedContact> {
+            val array = root.optJSONArray(key) ?: return emptyList()
+            return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.mapNotNull { o ->
+                val c = ContactJson.fromJson(o).copy(id = 0, photo = 0).let { if (trash) it else it.copy(deleted = 0) }
+                if (c.uid.isEmpty()) null else SyncedContact(c, photoData(o))
+            }
+        }
+        val sync = root.optJSONObject("sync")
+        fun times(key: String, labels: Boolean): MutableMap<String, Long> {
+            val out: MutableMap<String, Long> = if (labels) SyncSnapshot.labelMap() else HashMap()
+            sync?.optJSONObject(key)?.let { o -> for (k in o.keys()) out[k] = o.optLong(k) }
+            return out
+        }
+        val labels = times("labels", labels = true)
+        root.optJSONArray("labels")?.let { names ->
+            for (i in 0 until names.length()) names.optString(i).takeIf { it.isNotBlank() }?.let { labels.putIfAbsent(it, 0L) }
+        }
+        return SyncSnapshot(contacts("contacts", trash = false) + contacts("trash", trash = true), times("deleted", false), labels, times("deletedLabels", true))
+    }
+
+    private fun photoData(o: JSONObject): ByteArray? =
+        o.optString("photoData").takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
 }

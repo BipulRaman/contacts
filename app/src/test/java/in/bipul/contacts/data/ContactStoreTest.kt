@@ -1,5 +1,6 @@
 package `in`.bipul.contacts.data
 
+import android.database.sqlite.SQLiteDatabase
 import `in`.bipul.contacts.formats.ParsedContact
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -120,5 +121,80 @@ class ContactStoreTest {
         assertEquals(1, s.emptyTrash())
         assertTrue(s.current.all.isEmpty())
         assertNull(s.photos.read(a.uid))
+    }
+
+    @Test
+    fun `another phone's later edits, new contacts and deletions come in, its older copies don't`() = runBlocking {
+        val here = store()
+        val a = here.save(rahul)
+        val b = here.save(Contact(givenName = "Neha"))
+        val old = here.save(Contact(givenName = "Old"))
+        val remote = SyncSnapshot(
+            contacts = listOf(
+                SyncedContact(a.copy(id = 0, notes = "Edited there", updated = clock + 10), byteArrayOf(7)),
+                SyncedContact(b.copy(id = 0, givenName = "Stale", updated = clock - 10), null),
+                SyncedContact(Contact(uid = "new", givenName = "Priya", created = clock + 5, updated = clock + 5), null),
+            ),
+            gone = mapOf(old.uid to clock + 20),
+            labels = SyncSnapshot.labelMap(),
+            goneLabels = SyncSnapshot.labelMap(),
+        )
+        assertTrue(here.applySync(remote))
+        assertEquals(listOf("Neha", "Priya", "Rahul"), here.current.all.map { it.givenName }.sorted())
+        assertEquals("Edited there", here.current.find(a.id)!!.notes)
+        assertArrayEquals(byteArrayOf(7), here.photos.read(a.uid))
+
+        assertFalse("nothing new the second time", here.applySync(remote))
+        val olderCopy = SyncSnapshot(listOf(SyncedContact(old.copy(id = 0), null)), emptyMap(), SyncSnapshot.labelMap(), SyncSnapshot.labelMap())
+        assertFalse("a contact deleted after its last edit stays deleted", here.applySync(olderCopy))
+        assertTrue(store().apply { load() }.current.all.none { it.uid == old.uid })
+    }
+
+    @Test
+    fun `a label deleted on another phone goes here too, unless created here after`() = runBlocking {
+        val s = store()
+        s.createLabel("Work")
+        s.createLabel("Gym")
+        val deletions = SyncSnapshot.labelMap().apply {
+            put("work", clock + 1)
+            put("Gym", clock - 1)
+        }
+        assertTrue(s.applySync(SyncSnapshot(emptyList(), emptyMap(), SyncSnapshot.labelMap(), deletions)))
+        assertEquals(listOf("Gym"), s.current.labels)
+        assertTrue("Work" in s.syncSnapshot().goneLabels)
+    }
+
+    @Test
+    fun `a label created on both phones ends up the same on both, so neither rewrites the file`() = runBlocking {
+        val here = store()
+        here.createLabel("Work")
+        val there = SyncSnapshot.labelMap().apply { put("Work", clock + 50) }
+        assertFalse(here.applySync(SyncSnapshot(emptyList(), emptyMap(), there, SyncSnapshot.labelMap())))
+        assertEquals(clock + 50, here.syncSnapshot().labels["Work"])
+        val older = SyncSnapshot.labelMap().apply { put("Work", clock - 50) }
+        here.applySync(SyncSnapshot(emptyList(), emptyMap(), older, SyncSnapshot.labelMap()))
+        assertEquals(clock + 50, here.syncSnapshot().labels["Work"])
+    }
+
+    @Test
+    fun `a database from the first version of the app is upgraded, contacts and labels kept`() = runBlocking {
+        val file = context.getDatabasePath("v1.db").apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL("CREATE TABLE contacts (_id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE labels (name TEXT PRIMARY KEY COLLATE NOCASE)")
+            db.execSQL("INSERT INTO contacts (data) VALUES (?)", arrayOf(ContactJson.toJson(rahul.copy(uid = "u1")).toString()))
+            db.execSQL("INSERT INTO labels (name) VALUES ('Family')")
+            db.version = 1
+        }
+        val s = ContactStore(context, "v1.db") { clock }
+        s.load()
+        assertEquals(listOf("Rahul"), s.current.contacts.map { it.givenName })
+        assertEquals(listOf("Family"), s.current.labels)
+
+        s.deleteLabel("Family")
+        s.deleteForever(s.current.contacts.map { it.id })
+        val snapshot = s.syncSnapshot()
+        assertEquals(setOf("u1"), snapshot.gone.keys)
+        assertEquals(setOf("Family"), snapshot.goneLabels.keys)
     }
 }
