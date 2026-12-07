@@ -334,7 +334,7 @@
     <string name="caller_id_release">Change Caller ID &amp; spam app</string>
     <string name="caller_id_role_note">Android lets one app at a time be the Caller ID &amp; spam app. Private Contacts only adds names; it never blocks, silences or rejects calls.</string>
     <string name="settings_privacy">Privacy</string>
-    <string name="privacy_text">Private Contacts has no internet access and no permission to your phone\'s contacts. Everything is stored in this app only, so WhatsApp and other apps can\'t read it.</string>
+    <string name="privacy_text">Private Contacts has no permission to your phone\'s contacts. Everything is stored in this app only, so WhatsApp and other apps can\'t read it. It goes online only to back up to your Google Drive, if you link your Google account.</string>
     <string name="settings_about">About</string>
     <string name="version">Version %1$s</string>
 
@@ -359,7 +359,7 @@
     <string name="backup_phone_lock">Off until you set a screen lock</string>
     <string name="set_screen_lock">Set screen lock</string>
     <string name="backup_settings">Backup settings</string>
-    <string name="backup_file">Backup &amp; sync</string>
+    <string name="backup_file">Backup file</string>
     <string name="backup_file_text">Save all your contacts, with photos and labels, as one file in Google Drive, OneDrive or on this phone. Restore it here, on this phone or a new one.</string>
     <string name="backup_file_never">No backup file yet</string>
     <string name="backup_file_last">Last saved: %1$s</string>
@@ -400,6 +400,37 @@
     <string name="today_at">Today, %1$s</string>
     <string name="yesterday_at">Yesterday, %1$s</string>
     <string name="date_at">%1$s, %2$s</string>
+
+    <!-- Google Drive backup -->
+    <string name="drive_backup">Google Drive</string>
+    <string name="drive_intro">Back up to your Google account, like WhatsApp: your contacts, with photos and labels, are saved to its Google Drive a few seconds after every change. On a new phone, link the same account to get them back; phones linked to one account stay in sync.</string>
+    <string name="drive_replaces_file">Automatic backups then go to Google Drive instead of your backup file.</string>
+    <string name="drive_link">Link Google account</string>
+    <string name="drive_link_again">Link again</string>
+    <string name="drive_restore">Restore from Google Drive</string>
+    <string name="drive_linked">Backing up to %1$s</string>
+    <string name="drive_backing_up">Backing up…</string>
+    <string name="drive_backed_up">Backed up to Google Drive</string>
+    <string name="drive_waiting">Waiting for Wi-Fi to back up</string>
+    <string name="drive_waiting_text">Mobile data is off for backups, so your latest changes go to %1$s\'s Google Drive once the phone is on Wi-Fi.</string>
+    <string name="drive_failed">Couldn\'t reach Google Drive. It tries again by itself.</string>
+    <string name="drive_failed_title">Couldn\'t back up</string>
+    <string name="drive_failed_text">Couldn\'t reach %1$s\'s Google Drive. Backups try again by itself, or tap Back up now.</string>
+    <string name="drive_relink">Google stopped this app\'s access to %1$s\'s Drive. Link your account again to keep backing up.</string>
+    <string name="drive_relink_title">Link your Google account again</string>
+    <string name="drive_full">%1$s\'s Google Drive is full. Free up some space to keep backing up.</string>
+    <string name="drive_full_title">Google Drive is full</string>
+    <string name="drive_unreadable">The backup in %1$s\'s Google Drive can\'t be read, so it was left as it is.</string>
+    <string name="drive_note">Saved in a hidden folder of your Drive that only this app can open. It isn\'t encrypted. Unlinking leaves it there.</string>
+    <string name="drive_unlink">Unlink</string>
+    <string name="drive_unlink_title">Unlink your Google account?</string>
+    <string name="drive_unlink_text">This phone stops backing up to %1$s. The backup stays in its Google Drive, and other phones linked to it carry on: link it again any time.</string>
+    <string name="drive_file_off">Off while backing up to Google Drive</string>
+    <string name="drive_link_failed">Couldn\'t link your Google account</string>
+    <string name="drive_link_offline">Couldn\'t reach Google. Check your connection and try again.</string>
+    <string name="drive_link_needs_access">To back up, allow Private Contacts to use its folder in your Google Drive.</string>
+    <string name="drive_link_not_set_up">Google sign-in isn\'t set up for this build of the app.</string>
+    <string name="drive_link_no_play">Backing up to Google Drive needs Google Play services.</string>
 
     <!-- Caller ID notification -->
     <string name="caller_id_channel">Caller ID</string>

@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +73,7 @@ import `in`.bipul.contacts.backup.BackupState
 import `in`.bipul.contacts.data.ContactsState
 import `in`.bipul.contacts.data.Preferences
 import `in`.bipul.contacts.ui.LocalAppState
+import `in`.bipul.contacts.ui.components.ConfirmDialog
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.SectionHeader
 import `in`.bipul.contacts.ui.formatWhen
@@ -97,8 +99,11 @@ fun rememberNeedsScreenLock(): Boolean {
 /** One line for the Organise tab and Settings: what's wrong, else the latest backup. */
 @Composable
 fun backupSummary(backup: BackupState, needsLock: Boolean): String {
-    val last = maxOf(if (backup.problem == null) backup.backedUpAt else 0L, backup.fileAt)
+    val last = maxOf(if (backup.problem == null) backup.backedUpAt else 0L, backup.fileAt, backup.driveAt)
     return when {
+        backup.onDrive && backup.driveRelink -> stringResource(R.string.drive_relink_title)
+        backup.onDrive && backup.driveFull -> stringResource(R.string.drive_full_title)
+        backup.onDrive && backup.autoFailed -> stringResource(R.string.drive_failed_title)
         backup.autoFailed -> stringResource(R.string.auto_backup_failed_title)
         backup.autoOn && backup.autoWaiting -> stringResource(R.string.auto_backup_waiting_summary)
         // Automatic backup covers the contacts whatever Android's own backup is up to.
@@ -111,8 +116,9 @@ fun backupSummary(backup: BackupState, needsLock: Boolean): String {
 }
 
 /**
- * Where the contacts are backed up: a backup file (automatically after every change, or now), and
- * Android's own backup, with when it last ran (as the backup agent noted it) or what's stopping it.
+ * Where the contacts are backed up: the user's Google Drive (once they link their Google account), a
+ * backup file (automatically after every change, or now), and Android's own backup, with when it
+ * last ran (as the backup agent noted it) or what's stopping it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,6 +137,8 @@ fun BackupScreen(state: ContactsState, prefs: Preferences) {
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             item { StatusHeader(backup, needsLock) }
+            item { SectionHeader(stringResource(R.string.drive_backup)) }
+            item { DriveBackupCard(backup, prefs) }
             item { SectionHeader(stringResource(R.string.backup_file)) }
             item { FileBackupCard(backup, prefs, hasContacts = state.contacts.isNotEmpty()) }
             item { SectionHeader(stringResource(R.string.backup_phone)) }
@@ -146,7 +154,7 @@ private class Status(val color: Color, @param:DrawableRes val icon: Int, val tit
 private fun StatusHeader(backup: BackupState, needsLock: Boolean) {
     val done = R.drawable.ic_cloud_done
     val warning = R.drawable.ic_warning
-    val status = when {
+    val status = if (backup.onDrive) driveHeader(backup) else when {
         backup.autoFailed && backup.autoNotBackup ->
             Status(Depth.Warning, warning, stringResource(R.string.auto_backup_not_backup_title), stringResource(R.string.auto_backup_not_backup_text, autoFile(backup)))
         backup.autoFailed ->
@@ -186,8 +194,30 @@ private fun StatusHeader(backup: BackupState, needsLock: Boolean) {
 /** "Last synced: Today, 9:14 PM · 128 contacts" (or "Last saved" for a file saved by hand). */
 @Composable
 private fun lastSaved(backup: BackupState) =
-    stringResource(if (backup.autoOn) R.string.auto_backup_last else R.string.backup_file_last, formatWhen(backup.fileAt)) + " · " +
+    stringResource(if (backup.autoUri.isNotEmpty()) R.string.auto_backup_last else R.string.backup_file_last, formatWhen(backup.fileAt)) + " · " +
         pluralStringResource(R.plurals.backup_file_contacts, backup.fileContacts, backup.fileContacts)
+
+/** "Last backup: Today, 9:14 PM · 128 contacts", to Google Drive. */
+@Composable
+private fun lastDriveBackup(backup: BackupState) =
+    stringResource(R.string.backup_summary_last, formatWhen(backup.driveAt)) + " · " +
+        pluralStringResource(R.plurals.backup_file_contacts, backup.driveContacts, backup.driveContacts)
+
+/** The header while backups go to Google Drive. */
+@Composable
+private fun driveHeader(backup: BackupState): Status {
+    val warning = R.drawable.ic_warning
+    val email = backup.driveAccount
+    return when {
+        backup.driveRelink -> Status(Depth.Warning, warning, stringResource(R.string.drive_relink_title), stringResource(R.string.drive_relink, email))
+        backup.driveFull -> Status(Depth.Warning, warning, stringResource(R.string.drive_full_title), stringResource(R.string.drive_full, email))
+        backup.autoFailed && backup.autoNotBackup -> Status(Depth.Warning, warning, stringResource(R.string.drive_failed_title), stringResource(R.string.drive_unreadable, email))
+        backup.autoFailed -> Status(Depth.Warning, warning, stringResource(R.string.drive_failed_title), stringResource(R.string.drive_failed_text, email))
+        backup.autoWaiting -> Status(Depth.Message, R.drawable.ic_backup, stringResource(R.string.auto_backup_waiting_title), stringResource(R.string.drive_waiting_text, email))
+        backup.driveAt > 0 -> Status(Depth.Success, R.drawable.ic_cloud_done, stringResource(R.string.backup_done_title), lastDriveBackup(backup))
+        else -> Status(Depth.Message, R.drawable.ic_backup, stringResource(R.string.drive_backing_up), stringResource(R.string.drive_linked, email))
+    }
+}
 
 /** "private-contacts-backup.json in Drive", "… on this phone", or just the name when the app can't be told. */
 @Composable
@@ -200,6 +230,94 @@ private fun autoFile(backup: BackupState) = when {
 @Composable
 private fun phoneBackup(backup: BackupState) =
     stringResource(if (backup.encrypted) R.string.backup_done_encrypted else R.string.backup_done_detail, formatWhen(backup.backedUpAt))
+
+/**
+ * Google Drive, like WhatsApp: link a Google account and the contacts go to its Drive a few seconds
+ * after every change; on a new phone, linking the same account brings them back.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DriveBackupCard(backup: BackupState, prefs: Preferences) {
+    val app = LocalAppState.current
+    val resources = LocalResources.current
+    val link = rememberLinkGoogle()
+    var unlinking by rememberSaveable { mutableStateOf(false) }
+    BackupCard {
+        if (!backup.onDrive) {
+            Text(stringResource(R.string.drive_intro), style = MaterialTheme.typography.bodyMedium)
+            if (backup.autoOn) {
+                Text(stringResource(R.string.drive_replaces_file), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = link) {
+                Glyph(R.drawable.ic_backup, null, Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.drive_link))
+            }
+        } else {
+            val email = backup.driveAccount
+            val (line, error) = when {
+                backup.driveRelink -> stringResource(R.string.drive_relink, email) to true
+                backup.driveFull -> stringResource(R.string.drive_full, email) to true
+                backup.autoFailed && backup.autoNotBackup -> stringResource(R.string.drive_unreadable, email) to true
+                backup.autoFailed -> stringResource(R.string.drive_failed) to true
+                backup.autoWaiting -> stringResource(R.string.drive_waiting) to false
+                backup.driveAt > 0 -> lastDriveBackup(backup) to false
+                else -> stringResource(R.string.drive_backing_up) to false
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) { Glyph(R.drawable.ic_person, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(email, style = MaterialTheme.typography.titleSmall)
+                    Text(line, style = MaterialTheme.typography.bodyMedium, color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (backup.driveRelink) {
+                    Button(onClick = link) { Text(stringResource(R.string.drive_link_again)) }
+                } else {
+                    Button(onClick = {
+                        app.launch {
+                            val done = app.app.autoBackup.backUpNow()
+                            val message = when {
+                                done -> R.string.drive_backed_up
+                                app.app.backup.current.autoWaiting -> R.string.drive_waiting
+                                else -> R.string.drive_failed
+                            }
+                            app.say(resources.getString(message))
+                        }
+                    }) {
+                        Glyph(R.drawable.ic_upload, null, Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.backup_now))
+                    }
+                }
+                OutlinedButton(onClick = { unlinking = true }) { Text(stringResource(R.string.drive_unlink)) }
+            }
+            SwitchRow(
+                title = stringResource(R.string.mobile_data),
+                detail = stringResource(if (prefs.backupOverMobileData) R.string.mobile_data_on else R.string.mobile_data_off),
+                checked = prefs.backupOverMobileData,
+            ) { on ->
+                app.settings.update { it.copy(backupOverMobileData = on) }
+                app.app.autoBackup.mobileDataChanged()
+            }
+            Text(stringResource(R.string.drive_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (unlinking) {
+        ConfirmDialog(
+            title = stringResource(R.string.drive_unlink_title),
+            text = stringResource(R.string.drive_unlink_text, backup.driveAccount),
+            confirm = stringResource(R.string.drive_unlink),
+            onConfirm = { app.app.autoBackup.unlinkDrive() },
+            onDismiss = { unlinking = false },
+        )
+    }
+}
 
 /**
  * The backup file: synced automatically a few seconds after every change (over mobile data, or only
@@ -227,20 +345,24 @@ private fun FileBackupCard(backup: BackupState, prefs: Preferences, hasContacts:
     }
     BackupCard {
         Text(if (backup.fileAt > 0) lastSaved(backup) else stringResource(R.string.backup_file_never), style = MaterialTheme.typography.titleSmall)
+        // Automatic backups go to one place: the linked Google account takes over from a file.
+        val fileFailed = backup.autoFailed && !backup.onDrive
         SwitchRow(
             title = stringResource(R.string.auto_backup),
             detail = when {
-                backup.autoFailed && backup.autoNotBackup -> stringResource(R.string.auto_backup_not_backup, autoFile(backup))
-                backup.autoFailed -> stringResource(R.string.auto_backup_failed, autoFile(backup))
+                backup.onDrive -> stringResource(R.string.drive_file_off)
+                fileFailed && backup.autoNotBackup -> stringResource(R.string.auto_backup_not_backup, autoFile(backup))
+                fileFailed -> stringResource(R.string.auto_backup_failed, autoFile(backup))
                 backup.autoOn && backup.autoWaiting -> stringResource(R.string.auto_backup_waiting, autoFile(backup))
                 backup.autoOn -> stringResource(R.string.auto_backup_on, autoFile(backup))
                 else -> stringResource(R.string.auto_backup_off)
             },
-            checked = backup.autoOn,
-            error = backup.autoFailed,
-            onClick = if (backup.autoFailed) { { choosing = true } } else null,
+            checked = backup.autoUri.isNotEmpty(),
+            enabled = !backup.onDrive,
+            error = fileFailed,
+            onClick = if (fileFailed) { { choosing = true } } else null,
         ) { on -> if (on) choosing = true else app.app.autoBackup.turnOff() }
-        if (backup.autoOn) {
+        if (backup.autoUri.isNotEmpty()) {
             SwitchRow(
                 title = stringResource(R.string.mobile_data),
                 detail = stringResource(if (prefs.backupOverMobileData) R.string.mobile_data_on else R.string.mobile_data_off),
@@ -363,6 +485,7 @@ private fun SwitchRow(
     title: String,
     detail: String,
     checked: Boolean,
+    enabled: Boolean = true,
     error: Boolean = false,
     onClick: (() -> Unit)? = null,
     onChange: (Boolean) -> Unit,
@@ -371,12 +494,12 @@ private fun SwitchRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable { onClick?.invoke() ?: onChange(!checked) }
+            .clickable(enabled = enabled) { onClick?.invoke() ?: onChange(!checked) }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 detail,
                 style = MaterialTheme.typography.bodyMedium,
@@ -384,7 +507,7 @@ private fun SwitchRow(
             )
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

@@ -16,7 +16,9 @@ import `in`.bipul.contacts.data.Settings
 import `in`.bipul.contacts.data.SyncSnapshot
 import `in`.bipul.contacts.formats.JsonBackup
 import `in`.bipul.contacts.formats.UnreadableFileException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -37,12 +39,14 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Automatic backup and sync: every contact (with photos and labels) kept in one file the user picked
- * once, in Google Drive, OneDrive or on the phone. Each sync reads the file, brings in what the
- * user's other phones changed there, and writes back what this phone has. Syncs run a few seconds
- * after any change, on coming back to the app, and hourly in the background; never waiting for the
- * charger. With mobile data turned off for backups, they wait for Wi-Fi instead.
+ * once, in Google Drive, OneDrive or on the phone, or in their Google Drive's hidden app folder once
+ * they link their Google account. Each sync reads the backup, brings in what the user's other phones
+ * changed there, and writes back what this phone has. Syncs run a few seconds after any change, on
+ * coming back to the app, and hourly in the background; never waiting for the charger. With mobile
+ * data turned off for backups, they wait for Wi-Fi instead.
  *
- * The app has no internet access: Drive or OneDrive fetch and upload the file themselves.
+ * A picked file is read and written by its own app (Drive, OneDrive), so the app needs no internet for
+ * it; a linked Google account is reached over HTTPS ([DriveFiles]).
  */
 class AutoBackup(
     private val context: Context,
@@ -52,6 +56,10 @@ class AutoBackup(
     private val scope: CoroutineScope,
     private val onWifi: () -> Boolean = { onUnmeteredNetwork(context) },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** The linked account's Drive folder. */
+    private val drive: (email: String) -> DriveFiles = { DriveFiles(GoogleAccount.auth(context, it)) },
+    /** Where a sync the user starts runs: never the main thread, which reading and writing the backup would stall. */
+    private val work: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val syncing = Mutex()
     private var watching: Job? = null
@@ -111,6 +119,34 @@ class AutoBackup(
         if (uri.isNotEmpty()) release(uri)
     }
 
+    /**
+     * Backs up to, and syncs with, [email]'s Google Drive from now on, instead of a file: what's there
+     * already (from another phone, or before a reinstall) comes in, and this phone's contacts go up.
+     */
+    fun linkDrive(email: String) {
+        val previous = status.current.autoUri
+        status.startDrive(email)
+        if (previous.isNotEmpty()) release(previous)
+        synced = null
+        scheduleHourly(replace = true)
+        scope.launch { syncOrWait() }
+    }
+
+    /** Stops backing up to Google Drive on this phone; the backup stays there, and other phones linked to the account carry on. */
+    fun unlinkDrive() = turnOff()
+
+    /** Backs up now, as the user asked (off the main thread): false if it failed or waits for Wi-Fi. */
+    suspend fun backUpNow(): Boolean = withContext(work) {
+        if (!status.current.autoOn) return@withContext false
+        if (!store.current.loaded) store.load()
+        if (!canSyncNow()) {
+            waitForWifi()
+            return@withContext false
+        }
+        jobs()?.cancel(WAIT_JOB)
+        sync()
+    }
+
     /** The mobile data choice changed: the hourly sync follows it, and changes waiting for Wi-Fi go now if they may. */
     fun mobileDataChanged() {
         if (!status.current.autoOn) return
@@ -126,10 +162,9 @@ class AutoBackup(
     }
 
     private suspend fun syncOrWait() {
-        val uri = status.current.autoUri
-        if (uri.isEmpty()) return
+        if (!status.current.autoOn) return
         if (!store.current.loaded) store.load()
-        if (settings.current.backupOverMobileData || isOnThePhone(uri) || onWifi()) {
+        if (canSyncNow()) {
             jobs()?.cancel(WAIT_JOB)
             sync()
         } else {
@@ -137,45 +172,100 @@ class AutoBackup(
         }
     }
 
+    private fun canSyncNow(): Boolean {
+        val auto = status.current
+        return settings.current.backupOverMobileData || (!auto.onDrive && isOnThePhone(auto.autoUri)) || onWifi()
+    }
+
     /**
-     * One sync: reads the file, brings in its changes, and writes back every contact here unless the
-     * file holds exactly that already. False if the file couldn't be read or written.
+     * One sync: reads the backup, brings in its changes, and writes back every contact here unless the
+     * backup holds exactly that already. False if it couldn't be read or written. Its result only
+     * counts for the place it synced with, should backups have moved elsewhere meanwhile.
      */
     internal suspend fun sync(): Boolean = syncing.withLock {
         val auto = status.current
-        val uri = auto.autoUri.ifEmpty { return@withLock true }.toUri()
+        val target = auto.autoTarget
+        if (!auto.autoOn) return@withLock true
         lastSync = clock()
         try {
-            val text = read(uri)
-            // A file synced before, or picked as the other phone's, is never empty: if it reads so, it
-            // wasn't reachable, and writing this phone's contacts alone would drop the other phone's.
-            if (text.isBlank() && (auto.autoSynced || auto.autoExisting)) throw IOException("Empty read")
-            val remote = if (text.isBlank()) null else JsonBackup.readSync(text)
-            if (remote != null) store.applySync(remote)
-            val state = store.current
-            val local = store.syncSnapshot()
-            if (remote == null || fingerprint(local) != fingerprint(remote)) {
-                val bytes = JsonBackup.writeSync(local).toByteArray()
-                overwrite(uri).use { it.write(bytes) }
-            }
-            synced = state
-            status.recordAutoSave(clock(), state.contacts.size)
+            if (auto.onDrive) syncDrive(auto, drive(auto.driveAccount)) else syncFile(auto)
             true
         } catch (e: UnreadableFileException) {
             // Another kind of file: it's left as it is.
-            failed(notBackup = true)
+            failed(target, notBackup = true)
+        } catch (e: RelinkException) {
+            failed(target, relink = true)
+        } catch (e: DriveException) {
+            failed(target, relink = e.needsRelink, full = e.full)
         } catch (e: IOException) {
-            failed()
+            failed(target)
         } catch (e: SecurityException) {
             // The file's permission is gone: revoked, or restored from another phone.
-            failed()
+            failed(target)
         } catch (e: IllegalArgumentException) {
-            failed()
+            failed(target)
         }
     }
 
-    private fun failed(notBackup: Boolean = false): Boolean {
-        status.recordAutoFailed(clock(), notBackup)
+    private suspend fun syncFile(auto: BackupState) {
+        val uri = auto.autoUri.toUri()
+        val text = read(uri)
+        // A file synced before, or picked as the other phone's, is never empty: if it reads so, it
+        // wasn't reachable, and writing this phone's contacts alone would drop the other phone's.
+        if (text.isBlank() && (auto.autoSynced || auto.autoExisting)) throw IOException("Empty read")
+        val remote = if (text.isBlank()) null else JsonBackup.readSync(text)
+        if (remote != null) store.applySync(remote)
+        val state = store.current
+        val local = store.syncSnapshot()
+        if (remote == null || fingerprint(local) != fingerprint(remote)) {
+            val bytes = JsonBackup.writeSync(local).toByteArray()
+            overwrite(uri).use { it.write(bytes) }
+        }
+        synced = state
+        status.recordAutoSave(clock(), state.contacts.size, auto.autoTarget)
+    }
+
+    /**
+     * The same with the backup in Google Drive. Drive answers for sure whether it's there (no backup
+     * yet, or the user deleted the app's hidden data), so there's no empty read to guard against.
+     * Unchanged since this phone's last sync (same MD5), it isn't downloaded again: only this phone's
+     * own changes, if any, go up. Two phones starting at once may each create one: all come in, the
+     * newest is kept, the rest deleted.
+     */
+    private suspend fun syncDrive(auto: BackupState, drive: DriveFiles) {
+        val files = drive.find(FILE_NAME)
+        val known = files.singleOrNull()?.takeIf { auto.driveChecksum.isNotEmpty() && it.md5 == auto.driveChecksum }
+        if (known != null) {
+            val state = store.current
+            val local = store.syncSnapshot()
+            val print = fingerprint(local)
+            var checksum = known.md5
+            if (print != auto.driveFingerprint) checksum = upload(drive, known.id, local)
+            synced = state
+            status.recordAutoSave(clock(), state.contacts.size, auto.autoTarget, checksum, print)
+            return
+        }
+        val found = files.mapNotNull { f -> drive.download(f.id)?.let { f to JsonBackup.readSync(String(it, Charsets.UTF_8)) } }
+        for ((_, remote) in found) store.applySync(remote)
+        val state = store.current
+        val local = store.syncSnapshot()
+        val print = fingerprint(local)
+        var checksum = found.singleOrNull()?.first?.md5.orEmpty()
+        if (found.size != 1 || print != fingerprint(found.single().second)) checksum = upload(drive, found.firstOrNull()?.first?.id, local)
+        for ((file, _) in found.drop(1)) drive.delete(file.id)
+        synced = state
+        status.recordAutoSave(clock(), state.contacts.size, auto.autoTarget, checksum, print)
+    }
+
+    /** Writes [local] to Drive as file [id] (null: a new one), and returns its MD5, as Drive will report it. */
+    private suspend fun upload(drive: DriveFiles, id: String?, local: SyncSnapshot): String {
+        val bytes = JsonBackup.writeSync(local).toByteArray()
+        drive.upload(id, FILE_NAME, bytes)
+        return MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+
+    private fun failed(target: String, notBackup: Boolean = false, relink: Boolean = false, full: Boolean = false): Boolean {
+        status.recordAutoFailed(clock(), target, notBackup, relink, full)
         return false
     }
 

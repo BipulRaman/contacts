@@ -44,9 +44,25 @@ data class BackupState(
     val autoNotBackup: Boolean = false,
     /** Changes are waiting for Wi-Fi (mobile data is off for backups). */
     val autoWaiting: Boolean = false,
+    /** The Google account whose Drive automatic backups and sync go to instead of a file (empty: not linked). */
+    val driveAccount: String = "",
+    /** When the contacts were last backed up to that Drive, and how many there were. */
+    val driveAt: Long = 0,
+    val driveContacts: Int = 0,
+    /** Google needs the user to link the account again (they took the app's access back, say). */
+    val driveRelink: Boolean = false,
+    /** The account's Drive is full. */
+    val driveFull: Boolean = false,
+    /** What the Drive backup held after this phone's last sync: its MD5 (as Drive reports it), and its contacts' fingerprint. */
+    val driveChecksum: String = "",
+    val driveFingerprint: String = "",
 ) {
-    val autoOn: Boolean get() = autoUri.isNotEmpty()
+    val onDrive: Boolean get() = driveAccount.isNotEmpty()
+    val autoOn: Boolean get() = autoUri.isNotEmpty() || onDrive
     val autoFailed: Boolean get() = autoOn && autoFailedAt != 0L
+
+    /** Where automatic backups go now: a sync's result only counts if this hasn't changed since it began. */
+    val autoTarget: String get() = if (onDrive) "drive:$driveAccount" else if (autoUri.isNotEmpty()) "file:$autoUri" else ""
 
     /** What went wrong in Android's latest backup run, unless a backup has worked since. */
     val problem: BackupProblem?
@@ -94,21 +110,37 @@ class BackupStatus(dir: File) {
 
     /** Automatic backup and sync now use [uri]: a new file, or ([existing]) the one another phone syncs with. */
     fun startAuto(uri: String, name: String, where: String, existing: Boolean) = update {
-        it.copy(
-            autoUri = uri, autoName = name, autoWhere = where, autoExisting = existing,
-            autoSynced = false, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false,
-        )
+        it.stopped().copy(autoUri = uri, autoName = name, autoWhere = where, autoExisting = existing)
     }
 
-    fun stopAuto() = update {
-        it.copy(autoUri = "", autoName = "", autoWhere = "", autoExisting = false, autoSynced = false, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false)
+    /** Automatic backup and sync now go to [email]'s Google Drive, instead of a file. */
+    fun startDrive(email: String) = update { it.stopped().copy(driveAccount = email) }
+
+    fun stopAuto() = update { it.stopped() }
+
+    private fun BackupState.stopped() = copy(
+        autoUri = "", autoName = "", autoWhere = "", autoExisting = false, autoSynced = false, autoFailedAt = 0, autoNotBackup = false,
+        autoWaiting = false, driveAccount = "", driveAt = 0, driveContacts = 0, driveRelink = false, driveFull = false,
+        driveChecksum = "", driveFingerprint = "",
+    )
+
+    /**
+     * A sync of [target] worked: the file, or the Drive, holds every contact here as of [now] (for the
+     * Drive, with that [checksum] and [fingerprint]). Ignored if backups have gone elsewhere meanwhile.
+     */
+    fun recordAutoSave(now: Long, contacts: Int, target: String, checksum: String = "", fingerprint: String = "") = update {
+        if (it.autoTarget != target) return@update it
+        val done = it.copy(autoSynced = true, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false, driveRelink = false, driveFull = false)
+        if (it.onDrive) {
+            done.copy(driveAt = now, driveContacts = contacts, driveChecksum = checksum, driveFingerprint = fingerprint)
+        } else {
+            done.copy(fileAt = now, fileContacts = contacts)
+        }
     }
 
-    /** A sync worked: the file holds every contact here, as of [now]. */
-    fun recordAutoSave(now: Long, contacts: Int) =
-        update { it.copy(fileAt = now, fileContacts = contacts, autoSynced = true, autoFailedAt = 0, autoNotBackup = false, autoWaiting = false) }
-
-    fun recordAutoFailed(now: Long, notBackup: Boolean = false) = update { it.copy(autoFailedAt = now, autoNotBackup = notBackup, autoWaiting = false) }
+    fun recordAutoFailed(now: Long, target: String, notBackup: Boolean = false, relink: Boolean = false, full: Boolean = false) = update {
+        if (it.autoTarget != target) it else it.copy(autoFailedAt = now, autoNotBackup = notBackup, autoWaiting = false, driveRelink = relink, driveFull = full)
+    }
 
     fun recordAutoWaiting() = update { it.copy(autoWaiting = true) }
 
@@ -151,6 +183,13 @@ class BackupStatus(dir: File) {
             autoFailedAt = long(AUTO_FAILED),
             autoNotBackup = p.getProperty(AUTO_NOT_BACKUP) == "true",
             autoWaiting = p.getProperty(AUTO_WAITING) == "true",
+            driveAccount = p.getProperty(DRIVE_ACCOUNT).orEmpty(),
+            driveAt = long(DRIVE_SAVED),
+            driveContacts = long(DRIVE_CONTACTS).toInt(),
+            driveRelink = p.getProperty(DRIVE_RELINK) == "true",
+            driveFull = p.getProperty(DRIVE_FULL) == "true",
+            driveChecksum = p.getProperty(DRIVE_CHECKSUM).orEmpty(),
+            driveFingerprint = p.getProperty(DRIVE_FINGERPRINT).orEmpty(),
         )
     }
 
@@ -170,6 +209,13 @@ class BackupStatus(dir: File) {
         p.setProperty(AUTO_FAILED, s.autoFailedAt.toString())
         p.setProperty(AUTO_NOT_BACKUP, s.autoNotBackup.toString())
         p.setProperty(AUTO_WAITING, s.autoWaiting.toString())
+        p.setProperty(DRIVE_ACCOUNT, s.driveAccount)
+        p.setProperty(DRIVE_SAVED, s.driveAt.toString())
+        p.setProperty(DRIVE_CONTACTS, s.driveContacts.toString())
+        p.setProperty(DRIVE_RELINK, s.driveRelink.toString())
+        p.setProperty(DRIVE_FULL, s.driveFull.toString())
+        p.setProperty(DRIVE_CHECKSUM, s.driveChecksum)
+        p.setProperty(DRIVE_FINGERPRINT, s.driveFingerprint)
         file.parentFile?.mkdirs()
         val temp = File(file.path + ".tmp")
         temp.outputStream().use { p.store(it, null) }
@@ -194,5 +240,12 @@ class BackupStatus(dir: File) {
         const val AUTO_FAILED = "auto.failed"
         const val AUTO_NOT_BACKUP = "auto.notBackup"
         const val AUTO_WAITING = "auto.waiting"
+        const val DRIVE_ACCOUNT = "drive.account"
+        const val DRIVE_SAVED = "drive.saved"
+        const val DRIVE_CONTACTS = "drive.contacts"
+        const val DRIVE_RELINK = "drive.relink"
+        const val DRIVE_FULL = "drive.full"
+        const val DRIVE_CHECKSUM = "drive.md5"
+        const val DRIVE_FINGERPRINT = "drive.fingerprint"
     }
 }

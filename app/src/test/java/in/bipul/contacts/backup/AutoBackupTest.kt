@@ -8,12 +8,14 @@ import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactStore
 import `in`.bipul.contacts.data.Phone
 import `in`.bipul.contacts.data.Settings
+import `in`.bipul.contacts.formats.JsonBackup
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,11 +56,23 @@ class AutoBackupTest {
 
     private fun cloudText(name: String) = File(context.cacheDir, name).readText()
 
+    /** The user's Google Drive, the same for every phone linked to their account. */
+    private val drive = FakeDrive()
+    private var driveAuth: DriveAuth = object : DriveAuth {
+        override suspend fun token() = "good"
+    }
+
+    @After
+    fun stopDrive() = drive.close()
+
     /** One of the user's phones: its own contacts and backup status, everything run on the test's clock. */
     private inner class Device(name: String, test: TestScope) {
         val store = ContactStore(context, "$name.db", StandardTestDispatcher(test.testScheduler)) { clock }
         val status = BackupStatus(File(context.filesDir, "$name-status"))
-        val auto = AutoBackup(context, store, settings, status, test.backgroundScope, onWifi = { wifi }, clock = { clock })
+        val auto = AutoBackup(
+            context, store, settings, status, test.backgroundScope, onWifi = { wifi }, clock = { clock },
+            drive = { DriveFiles(driveAuth, drive.url) },
+        )
         fun names() = store.current.contacts.map { it.givenName }.sorted()
     }
 
@@ -170,5 +184,83 @@ class AutoBackupTest {
         assertFalse(phone.auto.sync())
         assertEquals(1, writes)
         assertTrue(phone.status.current.autoFailed)
+    }
+
+    @Test
+    fun `phones linked to one Google account back up to its Drive and get each other's contacts`() = runTest {
+        val a = Device("a", this)
+        val b = Device("b", this)
+        a.store.save(Contact(givenName = "Rahul"))
+        a.auto.linkDrive("rahul@gmail.com")
+        assertTrue(a.auto.sync())
+        assertEquals(1, a.status.current.driveContacts)
+
+        // A new phone (or a reinstall): linking the same account brings the backup back.
+        b.store.save(Contact(givenName = "Priya"))
+        b.auto.linkDrive("rahul@gmail.com")
+        assertTrue(b.auto.sync())
+        assertEquals(listOf("Priya", "Rahul"), b.names())
+        assertTrue(a.auto.sync())
+        assertEquals(listOf("Priya", "Rahul"), a.names())
+        assertEquals("one backup in the account's Drive", 1, drive.files.size)
+        assertEquals(2, a.status.current.driveContacts)
+
+        // Nothing changed on either side: the backup isn't downloaded again, nor written.
+        val downloads = drive.downloads
+        val backup = drive.files.values.single().content
+        assertTrue(a.auto.sync())
+        assertEquals(downloads, drive.downloads)
+        assertTrue(backup === drive.files.values.single().content)
+
+        // Only this phone changed: its change goes up without downloading what Drive already had.
+        clock += 1_000
+        a.store.save(Contact(givenName = "Asha"))
+        assertTrue(a.auto.sync())
+        assertEquals(downloads, drive.downloads)
+        assertTrue(b.auto.sync())
+        assertEquals(listOf("Asha", "Priya", "Rahul"), b.names())
+    }
+
+    @Test
+    fun `backups two phones made at the same moment are merged into one`() = runTest {
+        drive.put(AutoBackup.FILE_NAME, JsonBackup.write(listOf(Contact(uid = "1", givenName = "Asha", updated = clock)), emptyList(), { null }))
+        drive.put(AutoBackup.FILE_NAME, JsonBackup.write(listOf(Contact(uid = "2", givenName = "Vikram", updated = clock)), emptyList(), { null }))
+        val phone = Device("phone", this)
+        phone.store.save(Contact(givenName = "Rahul"))
+        phone.auto.linkDrive("rahul@gmail.com")
+        assertTrue(phone.auto.sync())
+        assertEquals(listOf("Asha", "Rahul", "Vikram"), phone.names())
+        val kept = drive.files.values.single()
+        assertTrue(listOf("Asha", "Rahul", "Vikram").all { it in String(kept.content) })
+    }
+
+    @Test
+    fun `when Google takes back the app's access, backups stop until the account is linked again`() = runTest {
+        driveAuth = object : DriveAuth {
+            override suspend fun token(): String = throw RelinkException()
+        }
+        val phone = Device("phone", this)
+        phone.store.save(Contact(givenName = "Rahul"))
+        phone.auto.linkDrive("rahul@gmail.com")
+        assertFalse(phone.auto.sync())
+        assertTrue(phone.status.current.driveRelink)
+
+        phone.auto.unlinkDrive()
+        assertFalse(phone.status.current.autoOn)
+    }
+
+    @Test
+    fun `a sync that ends after backups moved elsewhere doesn't touch the new place's status`() = runTest {
+        val phone = Device("phone", this)
+        phone.status.startDrive("rahul@gmail.com")
+        val drive = phone.status.current.autoTarget
+        phone.status.stopAuto()
+        phone.status.startAuto("content://backup.test/new.json", "new.json", "", existing = false)
+        phone.status.recordAutoSave(clock, 3, drive, "md5", "print")
+        phone.status.recordAutoFailed(clock, drive)
+        val now = phone.status.current
+        assertFalse(now.autoSynced)
+        assertFalse(now.autoFailed)
+        assertEquals(0L, now.fileAt)
     }
 }

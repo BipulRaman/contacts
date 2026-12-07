@@ -97,6 +97,18 @@ class BackupScreenTest {
         compose.onNodeWithText("Back up over mobile data").assertExists()
     }
 
+    @Test
+    fun `a linked Google account shows on the Backup screen, and automatic backup to a file steps aside`() {
+        app.backup.startDrive("rahul@gmail.com")
+        app.backup.recordAutoSave(System.currentTimeMillis(), 1, app.backup.current.autoTarget)
+        compose.onNodeWithText("Organise").performClick()
+        compose.onNodeWithText("Backup").performClick()
+        waitForText("rahul@gmail.com")
+        compose.onNodeWithText("Unlink").assertExists()
+        compose.onAllNodes(hasText("Last backup: Today", substring = true)).onFirst().assertExists()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Off while backing up to Google Drive"))
+    }
+
     /** Screens change through an animation: wait for the new one (and show what's there if it never comes). */
     private fun waitForText(text: String, substring: Boolean = false) {
         try {

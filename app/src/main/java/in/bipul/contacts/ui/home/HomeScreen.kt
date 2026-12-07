@@ -43,6 +43,7 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -84,6 +86,7 @@ import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.screens.SettingsTab
+import `in`.bipul.contacts.ui.screens.rememberLinkGoogle
 import `in`.bipul.contacts.ui.theme.Depth
 
 private enum class Tab(val title: Int, val icon: Int) {
@@ -160,6 +163,8 @@ private fun ContactsTab(
     val listState = rememberLazyListState()
     var moveHelp by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
+    val backup by app.app.backup.values.collectAsState()
+    val restoreFromDrive = rememberLinkGoogle()
 
     BackHandler(enabled = selection.isNotEmpty()) { selection.clear() }
     BackHandler(enabled = selection.isEmpty() && query.isNotEmpty()) { search.clearText() }
@@ -182,6 +187,8 @@ private fun ContactsTab(
                     Button(onClick = { app.nav.push(Screen.Edit(0)) }) { Text(stringResource(R.string.create_contact)) }
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(onClick = { app.transfer.pickImport() }) { Text(stringResource(R.string.import_from_file)) }
+                    // A new phone, or a reinstall: linking the Google account brings its backup back.
+                    if (!backup.onDrive) OutlinedButton(onClick = restoreFromDrive) { Text(stringResource(R.string.drive_restore)) }
                     TextButton(onClick = { moveHelp = true }) { Text(stringResource(R.string.move_from_phone)) }
                 }
             }

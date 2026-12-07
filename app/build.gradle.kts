@@ -82,12 +82,16 @@ dependencies {
     implementation(composeBom)
     // Compose + Material 3 (Google Contacts' own design system), the activity glue for it
     // (setContent, back handling, file and photo pickers, permission requests), core KTX and
-    // ExifInterface (to turn photos upright) and nothing else: no network, database or image libraries.
+    // ExifInterface (to turn photos upright), and Google's authorization for Drive backups: no
+    // database, network or image libraries.
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
+    // Google's account chooser and consent screen, and access tokens, for backups to the user's Google
+    // Drive (its hidden app folder only). The Drive calls themselves are plain HTTPS (backup/DriveFiles.kt).
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
 
     testImplementation(composeBom)
     testImplementation("junit:junit:4.13.2")
