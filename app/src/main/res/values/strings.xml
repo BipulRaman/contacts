@@ -22,6 +22,11 @@
     <string name="empty_text">Contacts saved here stay out of your phone\'s address book, so WhatsApp and other apps can\'t see them.</string>
     <string name="create_contact">Create contact</string>
     <string name="no_results">No contacts match “%1$s”</string>
+    <string name="action_filter">Filter by label</string>
+    <string name="filter_no_labels">No labels yet. Select contacts (long-press one) and choose Add to label, or create one in Organise.</string>
+    <string name="filter_empty">No contacts in %1$s</string>
+    <string name="clear_filter">Clear filter</string>
+    <string name="cd_remove_filter">Stop filtering by %1$s</string>
     <string name="cd_call">Call %1$s</string>
     <string name="cd_whatsapp">WhatsApp %1$s</string>
     <string name="cd_message">Message %1$s</string>
@@ -38,7 +43,6 @@
     <string name="action_merge">Merge</string>
     <string name="action_add_favourite">Add to favourites</string>
     <string name="action_remove_favourite">Remove from favourites</string>
-    <string name="action_settings">Settings</string>
     <string name="undo">Undo</string>
     <plurals name="moved_to_trash">
         <item quantity="one">Moved %d contact to Trash</item>

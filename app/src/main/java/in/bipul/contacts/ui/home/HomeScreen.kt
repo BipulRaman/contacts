@@ -12,11 +12,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,13 +28,18 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -52,11 +61,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.bipul.contacts.R
 import `in`.bipul.contacts.actions.PhoneNumbers
@@ -71,19 +83,28 @@ import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
+import `in`.bipul.contacts.ui.screens.SettingsTab
 import `in`.bipul.contacts.ui.theme.Depth
 
 private enum class Tab(val title: Int, val icon: Int) {
     CONTACTS(R.string.tab_contacts, R.drawable.ic_person),
     HIGHLIGHTS(R.string.tab_highlights, R.drawable.ic_sparkle),
     ORGANISE(R.string.tab_organise, R.drawable.ic_tune),
+    SETTINGS(R.string.settings, R.drawable.ic_settings),
 }
+
+/** Whether [c] is in any of [labels]; with none, everyone is. */
+private fun inAnyLabel(c: Contact, labels: List<String>): Boolean =
+    labels.isEmpty() || c.labels.any { l -> labels.any { it.equals(l, ignoreCase = true) } }
 
 @Composable
 fun HomeScreen(state: ContactsState, prefs: Preferences) {
     val app = LocalAppState.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val selection = remember { mutableStateListOf<Long>() }
+    // The labels the Contacts list is filtered to (contacts in any of them); a label deleted since drops out.
+    var chosenLabels by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val filter = remember(chosenLabels, state.labels) { state.labels.filter { l -> chosenLabels.any { it.equals(l, ignoreCase = true) } } }
     BackHandler(enabled = tab != 0 && selection.isEmpty()) { tab = 0 }
     Scaffold(
         snackbarHost = { SnackbarHost(app.snackbar) },
@@ -103,32 +124,42 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
         },
         floatingActionButton = {
             if (tab == 0 && selection.isEmpty() && state.contacts.isNotEmpty()) {
-                FloatingActionButton(onClick = { app.nav.push(Screen.Edit(0)) }) {
+                // Filtered to one label, a new contact goes in it (as in Google Contacts).
+                FloatingActionButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.singleOrNull())) }) {
                     Glyph(R.drawable.ic_add, stringResource(R.string.create_contact))
                 }
             }
         },
     ) { padding ->
         when (Tab.entries[tab]) {
-            Tab.CONTACTS -> ContactsTab(state, prefs, selection, padding)
+            Tab.CONTACTS -> ContactsTab(state, prefs, selection, padding, filter) { chosenLabels = it }
             Tab.HIGHLIGHTS -> HighlightsTab(state, prefs, padding)
             Tab.ORGANISE -> OrganiseTab(state, prefs, padding)
+            Tab.SETTINGS -> SettingsTab(prefs, padding)
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContactsTab(state: ContactsState, prefs: Preferences, selection: SnapshotStateList<Long>, padding: PaddingValues) {
+private fun ContactsTab(
+    state: ContactsState,
+    prefs: Preferences,
+    selection: SnapshotStateList<Long>,
+    padding: PaddingValues,
+    filter: List<String>,
+    onFilter: (List<String>) -> Unit,
+) {
     val app = LocalAppState.current
     val search = rememberTextFieldState()
     val query = search.text.toString()
     val country = remember(prefs.country) { app.country() }
     val entries = remember(state.contacts, prefs.sortByLastName, prefs.lastNameFirst) { Directory.build(state.contacts, prefs) }
-    val visible = remember(entries, query) { Query(query).let { q -> entries.filter { it.matches(q) } } }
+    val visible = remember(entries, query, filter) { Query(query).let { q -> entries.filter { it.matches(q) && inAnyLabel(it.contact, filter) } } }
     val favourites = remember(visible, query) { if (query.isBlank()) visible.filter { it.contact.starred } else emptyList() }
     val listState = rememberLazyListState()
     var moveHelp by rememberSaveable { mutableStateOf(false) }
+    var filtering by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = selection.isNotEmpty()) { selection.clear() }
     BackHandler(enabled = selection.isEmpty() && query.isNotEmpty()) { search.clearText() }
@@ -139,7 +170,8 @@ private fun ContactsTab(state: ContactsState, prefs: Preferences, selection: Sna
 
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         if (selection.isEmpty()) {
-            SearchPill(search, onSettings = { app.nav.push(Screen.Settings) })
+            SearchPill(search, filtered = filter.size, onFilter = { filtering = true })
+            if (filter.isNotEmpty()) LabelChips(filter, onRemove = { label -> onFilter(filter - label) }, onClear = { onFilter(emptyList()) })
         } else {
             SelectionBar(state, selection, all = visible.map { it.contact.id })
         }
@@ -157,10 +189,17 @@ private fun ContactsTab(state: ContactsState, prefs: Preferences, selection: Sna
                 Modifier.fillMaxWidth().padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(stringResource(R.string.no_results, query), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
-                FilledTonalButton(onClick = { app.nav.push(Screen.Edit(0, prefill = query.trim())) }) {
-                    Text(stringResource(R.string.create_contact))
+                if (query.isBlank()) {
+                    // Only the label filter can leave nobody to show.
+                    Text(stringResource(R.string.filter_empty, filter.joinToString(", ")), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(16.dp))
+                    FilledTonalButton(onClick = { onFilter(emptyList()) }) { Text(stringResource(R.string.clear_filter)) }
+                } else {
+                    Text(stringResource(R.string.no_results, query), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(16.dp))
+                    FilledTonalButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.singleOrNull(), prefill = query.trim())) }) {
+                        Text(stringResource(R.string.create_contact))
+                    }
                 }
             }
             else -> LazyColumn(
@@ -211,6 +250,7 @@ private fun ContactsTab(state: ContactsState, prefs: Preferences, selection: Sna
         }
     }
     if (moveHelp) MoveFromPhoneDialog { moveHelp = false }
+    if (filtering) LabelFilterDialog(state, filter, onFilter) { filtering = false }
 }
 
 /** What the row shows under the name: the number one-tap Call dials, else the email or company. */
@@ -236,9 +276,9 @@ private fun ListHeader(text: String, star: Boolean = false) {
     }
 }
 
-/** Google Contacts' search pill: search icon, the query, and settings (or clear) at the end. */
+/** Google Contacts' search pill: search icon, the query, then clear (while typing) and the label filter. */
 @Composable
-private fun SearchPill(search: TextFieldState, onSettings: () -> Unit) {
+private fun SearchPill(search: TextFieldState, filtered: Int, onFilter: () -> Unit) {
     val empty = search.text.isEmpty()
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -267,11 +307,90 @@ private fun SearchPill(search: TextFieldState, onSettings: () -> Unit) {
             }
             if (!empty) {
                 IconButton(onClick = { search.clearText() }) { Glyph(R.drawable.ic_close, stringResource(R.string.cd_clear_search)) }
-            } else {
-                IconButton(onClick = onSettings) { Glyph(R.drawable.ic_settings, stringResource(R.string.action_settings)) }
+            }
+            IconButton(onClick = onFilter) {
+                val description = stringResource(R.string.action_filter)
+                if (filtered > 0) {
+                    BadgedBox(badge = { Badge { Text(filtered.toString()) } }) {
+                        Glyph(R.drawable.ic_filter, description, tint = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    Glyph(R.drawable.ic_filter, description)
+                }
             }
         }
     }
+}
+
+/** The labels the list is filtered to: tapping one takes it off the filter. */
+@Composable
+private fun LabelChips(labels: List<String>, onRemove: (String) -> Unit, onClear: () -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+    ) {
+        items(labels, key = { it }) { label ->
+            InputChip(
+                selected = true,
+                onClick = { onRemove(label) },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Glyph(R.drawable.ic_label, null, Modifier.size(18.dp)) },
+                trailingIcon = { Glyph(R.drawable.ic_close, stringResource(R.string.cd_remove_filter, label), Modifier.size(18.dp)) },
+            )
+        }
+        if (labels.size > 1) item(key = "clear") { TextButton(onClick = onClear) { Text(stringResource(R.string.clear_filter)) } }
+    }
+}
+
+/** Picks the labels the Contacts list shows (contacts in any of them); each tick applies straight away. */
+@Composable
+private fun LabelFilterDialog(state: ContactsState, chosen: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_filter)) },
+        text = {
+            if (state.labels.isEmpty()) {
+                Text(stringResource(R.string.filter_no_labels), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(state.labels, key = { it }) { label ->
+                        val on = chosen.any { it.equals(label, ignoreCase = true) }
+                        val count = remember(state.contacts, label) { state.withLabel(label).size }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .toggleable(value = on, role = Role.Checkbox) { tick ->
+                                    onChange(if (tick) chosen + label else chosen.filterNot { it.equals(label, ignoreCase = true) })
+                                }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.size(48.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(
+                                count.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
+        dismissButton = {
+            if (chosen.isNotEmpty()) {
+                TextButton(onClick = {
+                    onChange(emptyList())
+                    onDismiss()
+                }) { Text(stringResource(R.string.clear_filter)) }
+            }
+        },
+    )
 }
 
 /** The top bar while contacts are selected (long-press): share, delete and more for all of them. */

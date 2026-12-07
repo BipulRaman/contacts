@@ -46,10 +46,6 @@ sealed interface Screen {
         override val key = "trash"
     }
 
-    data object Settings : Screen {
-        override val key = "settings"
-    }
-
     data object Merge : Screen {
         override val key = "merge"
     }
@@ -62,7 +58,6 @@ sealed interface Screen {
         fun parse(key: String): Screen? = when {
             key == Home.key -> Home
             key == Trash.key -> Trash
-            key == Settings.key -> Settings
             key == Merge.key -> Merge
             key == Backup.key -> Backup
             key.startsWith("details/") -> key.removePrefix("details/").toLongOrNull()?.let(::Details)

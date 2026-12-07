@@ -133,6 +133,12 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** The large title at the top of a home screen tab. */
+@Composable
+fun TabTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp))
+}
+
 /** The app icon's 3D card and padlock, on a soft glow: the illustration of the empty screens. */
 @Composable
 fun AppArt(modifier: Modifier = Modifier) {

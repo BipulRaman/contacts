@@ -64,6 +64,7 @@ import `in`.bipul.contacts.ui.components.InfoCard
 import `in`.bipul.contacts.ui.components.PhoneAction
 import `in`.bipul.contacts.ui.components.QuickButton
 import `in`.bipul.contacts.ui.components.SectionHeader
+import `in`.bipul.contacts.ui.components.TabTitle
 import `in`.bipul.contacts.ui.components.TextInputDialog
 import `in`.bipul.contacts.ui.screens.backupSummary
 import `in`.bipul.contacts.ui.screens.rememberNeedsScreenLock
@@ -84,11 +85,6 @@ private fun upcoming(contacts: List<Contact>, today: LocalDate, window: Long = 3
             Upcoming(c, e, next, ChronoUnit.DAYS.between(today, next))
         }
     }.filter { it.days <= window }.sortedBy { it.days }
-
-@Composable
-private fun TabTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp))
-}
 
 @Composable
 internal fun HighlightsTab(state: ContactsState, prefs: Preferences, padding: PaddingValues) {
@@ -249,7 +245,6 @@ internal fun OrganiseTab(state: ContactsState, prefs: Preferences, padding: Padd
                 app.nav.push(Screen.Trash)
             }
         }
-        item { OrganiseItem(R.drawable.ic_settings, stringResource(R.string.settings)) { app.nav.push(Screen.Settings) } }
     }
     if (creating) {
         val taken = stringResource(R.string.label_exists)

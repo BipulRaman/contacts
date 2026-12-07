@@ -4,7 +4,7 @@ A native Android address book (Kotlin, Jetpack Compose) that looks and works lik
 
 | Contacts | Contact page | Highlights | Organise |
 |---|---|---|---|
-| Search pill, favourites on top, A–Z with sticky letters; one-tap **Call** and **WhatsApp** buttons on every row (long-press either to pick another number) | Photo or coloured initial, round **Call / WhatsApp / Message / Email** buttons, every number with its own WhatsApp and Message buttons, addresses, birthdays with age, labels | Favourites, upcoming birthdays and anniversaries (with a WhatsApp wishes button), recently added | Merge & fix duplicates, labels, import, export, move from phone contacts, trash, settings |
+| Search pill with a label filter, favourites on top, A–Z with sticky letters; one-tap **Call** and **WhatsApp** buttons on every row (long-press either to pick another number) | Photo or coloured initial, round **Call / WhatsApp / Message / Email** buttons, every number with its own WhatsApp and Message buttons, addresses, birthdays with age, labels | Favourites, upcoming birthdays and anniversaries (with a WhatsApp wishes button), recently added | Merge & fix duplicates, labels, import, export, move from phone contacts, trash |
 
 ---
 
@@ -33,6 +33,7 @@ WhatsApp names a chat only after the numbers in the phone's contacts, so chats w
 ## Features
 
 - **Contacts list** like Google Contacts: search by any part of a name, company, email, note… (accents ignored), or by digits of a number in any format; favourites first, then A–Z with sticky letters; sort by first or last name and show "First Last" or "Last, First".
+- **Filter by label**: the filter button at the end of the search bar shows only contacts in the labels you tick (in any of them), with a count of how many are ticked. Chips under the search bar show the labels; tap one to drop it. Filtered to one label, **+** creates the new contact in it.
 - **One-tap actions.** **Call** places the call straight away (or opens the dialer, if you prefer, in Settings). **WhatsApp** opens the chat with the contact's default number, else their first mobile. Numbers are saved with their country code; old ones without one use the country from Settings (by default the SIM's, else India). Long-press either button to choose another number.
 - **Contact page.** Tap a number to call it, long-press to copy it or make it the default. Emails, addresses (opened in Maps) and websites open in their apps. Birthdays show the age.
 - **Editing** with every field Google Contacts has: name prefix, first, middle, last and suffix, phonetic names, nickname, company, job title and department, phones, emails, addresses, birthday and other dates (year optional), websites, relationships, notes, labels and a photo from the system photo picker (no storage permission). Leaving with unsaved changes asks first.
@@ -49,7 +50,7 @@ WhatsApp names a chat only after the numbers in the phone's contacts, so chats w
   - **Back up now** saves a backup file wherever you choose, and **Restore** imports one.
   - Android's own encrypted backup is shown too, with when it last ran; **Backup settings** opens the phone's backup screen, which shows its Google account and has **Back up now**.
 - **Caller ID** (Android 10+): shows the name when a private contact calls (see [Notes & limitations](#notes--limitations)).
-- **Settings:** sort and name format, full names saved as the first name, light/dark/system theme, Material You colours (Android 12+), the country for numbers without a code, one-tap calling, WhatsApp or WhatsApp Business, Caller ID.
+- **Settings** (the last tab at the bottom): sort and name format, full names saved as the first name, light/dark/system theme, Material You colours (Android 12+), the country for numbers without a code, one-tap calling, WhatsApp or WhatsApp Business, Caller ID.
 - `.vcf` files opened or shared from any app (Files, Gmail, WhatsApp…) go to the import preview.
 
 ### Import & export formats
@@ -121,9 +122,9 @@ contacts/                                  # repo root: metadata only
       │  │     ├─ App.kt, Navigation.kt    # screens and back stack
       │  │     ├─ theme/Theme.kt           # Material 3 colours (+ Material You), 3D gradients
       │  │     ├─ components/              # contact rows, avatars, one-tap buttons, dialogs
-      │  │     ├─ home/                    # Contacts, Highlights and Organise tabs
+      │  │     ├─ home/                    # Contacts (with the label filter), Highlights and Organise tabs
       │  │     ├─ details/, edit/          # contact page, editor
-      │  │     ├─ screens/                 # label, trash, merge, backup and settings screens
+      │  │     ├─ screens/                 # label, trash, merge and backup screens, and the Settings tab
       │  │     └─ transfer/Transfer.kt     # import preview, export formats, file pickers
       │  └─ res/
       │     ├─ drawable/                   # vector icons, launcher layers
