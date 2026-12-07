@@ -57,17 +57,20 @@ class EditState(contact: Contact, events: List<EventDraft>, moreFields: Boolean)
     fun invalidDates(): List<Int> = events.indices.filter { !events[it].isBlank && events[it].toEvent() == null }
 
     companion object {
-        /** A contact ready for the form: one empty phone and email row to type into. */
-        fun of(c: Contact): EditState = EditState(
-            c.copy(
-                phones = c.phones.ifEmpty { listOf(Phone("")) },
-                emails = c.emails.ifEmpty { listOf(Email("")) },
-                events = emptyList(),
-            ),
-            c.events.map(EventDraft::of),
-            moreFields = listOf(c.prefix, c.middleName, c.suffix, c.phoneticGiven, c.phoneticMiddle, c.phoneticFamily, c.nickname, c.department)
-                .any { it.isNotBlank() },
-        )
+        /** A contact ready for the form: one empty phone and email row to type into, and ([wholeName]) its name in one piece. */
+        fun of(c: Contact, wholeName: Boolean = false): EditState {
+            val named = if (wholeName) c.withWholeName() else c
+            return EditState(
+                named.copy(
+                    phones = named.phones.ifEmpty { listOf(Phone("")) },
+                    emails = named.emails.ifEmpty { listOf(Email("")) },
+                    events = emptyList(),
+                ),
+                named.events.map(EventDraft::of),
+                moreFields = with(named) { listOf(prefix, middleName, suffix, phoneticGiven, phoneticMiddle, phoneticFamily, nickname, department) }
+                    .any { it.isNotBlank() },
+            )
+        }
 
         val saver = Saver<EditState, String>(
             save = { s ->

@@ -171,6 +171,16 @@ class VCardTest {
     }
 
     @Test
+    fun `with names kept whole, a card's own full name goes in First name, never split`() {
+        val text = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Sharma;Rahul;Kumar;Dr.;Jr.\r\nFN:Dr. Rahul Kumar Sharma Jr.\r\n" +
+            "X-PHONETIC-FIRST-NAME:Rahul\r\nX-PHONETIC-LAST-NAME:Sharma\r\nEND:VCARD\r\n" +
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Sharma, Rahul\r\nTEL:+91 98765 43210\r\nEND:VCARD\r\n"
+        val (parts, fnOnly) = Formats.read(text.toByteArray()).withWholeNames().contacts.map { it.contact }
+        assertEquals(Contact(givenName = "Dr. Rahul Kumar Sharma Jr.", phoneticGiven = "Rahul Sharma"), parts)
+        assertEquals("Sharma, Rahul" to "", fnOnly.givenName to fnOnly.familyName)
+    }
+
+    @Test
     fun `apple's year-less birthday placeholder is dropped`() {
         val text = "BEGIN:VCARD\nVERSION:3.0\nN:Doe;Jane;;;\nBDAY;X-APPLE-OMIT-YEAR=1604:1604-03-21\nEND:VCARD\n"
         assertEquals(PartialDate(null, 3, 21), VCardReader.read(text).single().contact.birthday?.date)

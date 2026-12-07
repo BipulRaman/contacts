@@ -72,6 +72,7 @@ class Transfer internal constructor(
     private val store: ContactStore,
     private val backup: BackupStatus,
     private val country: () -> String,
+    private val wholeNames: () -> Boolean,
     private val say: (String) -> Unit,
     private val scope: CoroutineScope,
 ) {
@@ -99,7 +100,8 @@ class Transfer internal constructor(
         scope.launch {
             busy = true
             try {
-                val files = withContext(Dispatchers.IO) { load().map(Formats::read) }
+                val whole = wholeNames()
+                val files = withContext(Dispatchers.IO) { load().map(Formats::read).map { if (whole) it.withWholeNames() else it } }
                 val contacts = files.flatMap { it.contacts }
                 if (contacts.isEmpty()) {
                     say(context.getString(R.string.import_none))
@@ -223,11 +225,17 @@ internal class CreateFile : ActivityResultContract<Pair<String, String>, Uri?>()
 }
 
 @Composable
-fun rememberTransfer(store: ContactStore, backup: BackupStatus, country: () -> String, say: (String) -> Unit): Transfer {
+fun rememberTransfer(
+    store: ContactStore,
+    backup: BackupStatus,
+    country: () -> String,
+    wholeNames: () -> Boolean,
+    say: (String) -> Unit,
+): Transfer {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val transfer = remember(context) { Transfer(context, store, backup, country, say, scope) }
+    val transfer = remember(context) { Transfer(context, store, backup, country, wholeNames, say, scope) }
     // An export waiting for the save dialog survives the app being killed behind it.
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     if (transfer.pendingExport == null && pending != null) {

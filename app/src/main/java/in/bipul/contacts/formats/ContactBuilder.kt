@@ -9,8 +9,14 @@ import `in`.bipul.contacts.data.Relation
 import `in`.bipul.contacts.data.Website
 import java.util.Locale
 
-/** A contact read from a file, with its photo (if the file carried one) as raw image bytes. */
-class ParsedContact(val contact: Contact, val photo: ByteArray? = null)
+/**
+ * A contact read from a file, with its photo (if the file carried one) as raw image bytes, and its name
+ * in one piece as the file gave it ([nameAsGiven]: a vCard's FN, a "Name" column), if it had one.
+ */
+class ParsedContact(val contact: Contact, val photo: ByteArray? = null, val nameAsGiven: String = "") {
+    /** The name whole in the first name: as the file gave it, else its parts joined. */
+    fun withWholeName() = ParsedContact(contact.withWholeName(nameAsGiven.ifEmpty { contact.fullName }), photo, nameAsGiven)
+}
 
 /** Collects a contact field by field while a file is read, then [build]s it. */
 internal class ContactBuilder {
@@ -59,7 +65,8 @@ internal class ContactBuilder {
         // Files without a name often repeat the number, email or company as the display name.
         val isDetail = full == company.trim() || full == nickname.trim() || !full.any(Char::isLetter) ||
             phones.any { it.number.trim() == full } || emails.any { it.address.trim().equals(full, ignoreCase = true) }
-        if (!structured && full.isNotEmpty() && !isDetail) splitFullName(full)
+        val name = if (full.isNotEmpty() && !isDetail) full else ""
+        if (!structured && name.isNotEmpty()) splitFullName(name)
         val contact = Contact(
             uid = uid.trim(), prefix = prefix, givenName = given, middleName = middle, familyName = family,
             suffix = suffix, phoneticGiven = phoneticGiven, phoneticMiddle = phoneticMiddle,
@@ -69,7 +76,7 @@ internal class ContactBuilder {
             notes = notes.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n"),
             labels = labels.toList(), starred = starred,
         ).cleaned()
-        return if (contact.isEmpty) null else ParsedContact(contact, photo)
+        return if (contact.isEmpty) null else ParsedContact(contact, photo, name)
     }
 
     /** "Lovelace, Ada" or "Ada King Lovelace": the last word is the last name, the rest the first name. */

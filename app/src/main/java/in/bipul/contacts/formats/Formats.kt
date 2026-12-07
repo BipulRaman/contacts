@@ -6,7 +6,11 @@ import java.time.LocalDate
 /** What an import found in a file. */
 enum class ImportFormat { VCARD, GOOGLE_CSV, OUTLOOK_CSV, CSV, EXCEL, LDIF, BACKUP }
 
-class ImportFile(val format: ImportFormat, val contacts: List<ParsedContact>, val labels: List<String> = emptyList())
+class ImportFile(val format: ImportFormat, val contacts: List<ParsedContact>, val labels: List<String> = emptyList()) {
+    /** Every name kept whole in the first name (Settings → "Full name in First name"); a backup's stay as they were saved. */
+    fun withWholeNames(): ImportFile =
+        if (format == ImportFormat.BACKUP) this else ImportFile(format, contacts.map { it.withWholeName() }, labels)
+}
 
 /** The file isn't a contacts file the app can read. */
 class UnreadableFileException : Exception("Not a contacts file")

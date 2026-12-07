@@ -111,6 +111,11 @@ fun SettingsScreen(prefs: Preferences) {
                 }
             }
             item {
+                Toggle(R.drawable.ic_edit, stringResource(R.string.whole_names), stringResource(R.string.whole_names_detail), prefs.wholeNames) { on ->
+                    app.settings.update { it.copy(wholeNames = on) }
+                }
+            }
+            item {
                 val theme = when (prefs.theme) {
                     ThemeMode.SYSTEM -> R.string.theme_system
                     ThemeMode.LIGHT -> R.string.theme_light

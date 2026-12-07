@@ -215,6 +215,16 @@ data class Contact(
             return if (suffix.isBlank()) name else if (name.isEmpty()) suffix else "$name, $suffix"
         }
 
+    /**
+     * [name] whole in the first name, as Settings → "Full name in First name" saves it: no prefix, middle
+     * or last name, or suffix split out, and the phonetic name in one piece too.
+     */
+    fun withWholeName(name: String = fullName): Contact = copy(
+        prefix = "", givenName = name.trim(), middleName = "", familyName = "", suffix = "",
+        phoneticGiven = listOf(phoneticGiven, phoneticMiddle, phoneticFamily).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" "),
+        phoneticMiddle = "", phoneticFamily = "",
+    )
+
     /** The name as the list shows it, or (without a name) the nickname, company, email or number. */
     fun displayName(lastNameFirst: Boolean = false): String {
         if (lastNameFirst && familyName.isNotBlank()) {

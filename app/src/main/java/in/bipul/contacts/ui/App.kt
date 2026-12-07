@@ -74,8 +74,9 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
             }
         }
         val country: () -> String = remember { { app.country() } }
+        val wholeNames: () -> Boolean = remember { { app.settings.current.wholeNames } }
         val actions = rememberContactActions(app.store, app.settings, country, say)
-        val transfer = rememberTransfer(app.store, app.backup, country, say)
+        val transfer = rememberTransfer(app.store, app.backup, country, wholeNames, say)
         val nav = rememberNavigator()
         val appState = remember { AppState(app, nav, actions, transfer, snackbar, scope) }
         val photos = remember { PhotoCache(app.store.photos) }

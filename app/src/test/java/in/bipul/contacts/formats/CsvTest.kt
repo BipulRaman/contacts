@@ -1,6 +1,7 @@
 package `in`.bipul.contacts.formats
 
 import `in`.bipul.contacts.data.Address
+import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.Email
 import `in`.bipul.contacts.data.Event
 import `in`.bipul.contacts.data.Labels
@@ -31,6 +32,15 @@ class CsvTest {
     fun `writes values back exactly`() {
         val rows = listOf(listOf("plain", "with, comma", "with \"quote\"", "two\nlines", " padded "))
         assertEquals(rows, Csv.parse(Csv.write(rows)))
+    }
+
+    @Test
+    fun `with names kept whole, a file's name parts are joined into First name, but a backup stays as saved`() {
+        val csv = "Name Prefix,First Name,Middle Name,Last Name,Name Suffix,Phone 1 - Value\nDr,Rahul,Kumar,Sharma,PhD,+91 98765 43210\n"
+        val c = Formats.read(csv.toByteArray()).withWholeNames().contacts.single().contact
+        assertEquals(listOf("", "Dr Rahul Kumar Sharma, PhD", "", "", ""), listOf(c.prefix, c.givenName, c.middleName, c.familyName, c.suffix))
+        val backup = JsonBackup.write(listOf(Contact(uid = "a", givenName = "Rahul", familyName = "Sharma")), emptyList(), { null })
+        assertEquals("Sharma", Formats.read(backup.toByteArray()).withWholeNames().contacts.single().contact.familyName)
     }
 
     @Test

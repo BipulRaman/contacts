@@ -14,6 +14,8 @@ enum class WhatsAppApp { AUTO, WHATSAPP, BUSINESS }
 data class Preferences(
     val sortByLastName: Boolean = false,
     val lastNameFirst: Boolean = false,
+    /** Names are saved whole in First name: nothing split out as a prefix, middle or last name, or suffix. */
+    val wholeNames: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
     /** ISO country (e.g. IN) for numbers saved without a country code; empty = from the SIM or language. */
@@ -47,6 +49,7 @@ class Settings(private val prefs: SharedPreferences) {
     private fun read() = Preferences(
         sortByLastName = prefs.getBoolean(SORT_BY_LAST_NAME, false),
         lastNameFirst = prefs.getBoolean(LAST_NAME_FIRST, false),
+        wholeNames = prefs.getBoolean(WHOLE_NAMES, false),
         theme = enumOr(prefs.getString(THEME, null), ThemeMode.SYSTEM),
         dynamicColor = prefs.getBoolean(DYNAMIC_COLOR, true),
         country = prefs.getString(COUNTRY, null).orEmpty(),
@@ -61,6 +64,7 @@ class Settings(private val prefs: SharedPreferences) {
         prefs.edit {
             putBoolean(SORT_BY_LAST_NAME, p.sortByLastName)
             putBoolean(LAST_NAME_FIRST, p.lastNameFirst)
+            putBoolean(WHOLE_NAMES, p.wholeNames)
             putString(THEME, p.theme.name)
             putBoolean(DYNAMIC_COLOR, p.dynamicColor)
             putString(COUNTRY, p.country)
@@ -78,6 +82,7 @@ class Settings(private val prefs: SharedPreferences) {
     private companion object {
         const val SORT_BY_LAST_NAME = "sort_by_last_name"
         const val LAST_NAME_FIRST = "last_name_first"
+        const val WHOLE_NAMES = "whole_names"
         const val THEME = "theme"
         const val DYNAMIC_COLOR = "dynamic_color"
         const val COUNTRY = "country"

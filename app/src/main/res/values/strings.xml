@@ -101,6 +101,7 @@
     <string name="remove_picture">Remove picture</string>
     <string name="picture_failed">That image couldn\'t be used</string>
     <string name="first_name">First name</string>
+    <string name="full_name">Full name</string>
     <string name="middle_name">Middle name</string>
     <string name="last_name">Last name</string>
     <string name="name_prefix">Name prefix</string>
@@ -108,6 +109,7 @@
     <string name="phonetic_first">Phonetic first name</string>
     <string name="phonetic_middle">Phonetic middle name</string>
     <string name="phonetic_last">Phonetic last name</string>
+    <string name="phonetic_name">Phonetic name</string>
     <string name="nickname">Nickname</string>
     <string name="more_name_fields">More name fields</string>
     <string name="fewer_name_fields">Fewer name fields</string>
@@ -302,6 +304,8 @@
     <string name="name_format">Name format</string>
     <string name="name_first_first">First name first</string>
     <string name="name_last_first">Last name first</string>
+    <string name="whole_names">Save full name as first name</string>
+    <string name="whole_names_detail">One name field, never split into prefix, middle or last name, or suffix. Imported names too.</string>
     <string name="theme">Theme</string>
     <string name="theme_system">System default</string>
     <string name="theme_light">Light</string>

@@ -36,6 +36,7 @@ WhatsApp names a chat only after the numbers in the phone's contacts, so chats w
 - **One-tap actions.** **Call** places the call straight away (or opens the dialer, if you prefer, in Settings). **WhatsApp** opens the chat with the contact's default number, else their first mobile. Numbers are saved with their country code; old ones without one use the country from Settings (by default the SIM's, else India). Long-press either button to choose another number.
 - **Contact page.** Tap a number to call it, long-press to copy it or make it the default. Emails, addresses (opened in Maps) and websites open in their apps. Birthdays show the age.
 - **Editing** with every field Google Contacts has: name prefix, first, middle, last and suffix, phonetic names, nickname, company, job title and department, phones, emails, addresses, birthday and other dates (year optional), websites, relationships, notes, labels and a photo from the system photo picker (no storage permission). Leaving with unsaved changes asks first.
+- **Names in one piece** (Settings → **Save full name as first name**): the editor has one **Full name** field, saved whole as the first name, so nothing is split out as a prefix, middle or last name, or suffix. A contact saved in parts opens with its name joined, and is saved whole. Names searched for ("Create contact") and imported from vCard, CSV, Excel or LDIF files stay whole too (a vCard's own full name is kept as it is); backups restore and sync exactly as saved.
 - **Country codes**, as in Google Contacts: each phone number has its country's flag and code beside it (the country from Settings, by default the SIM's, else India). Tap it to pick another country, or type or paste a number with its own "+code" and the country switches to match. Every number is saved with its code ("+91 98765 43210"), except short codes such as 121 or \*123#, which only dial as they are.
 - **Select** contacts (long-press) to share, export, delete, star, add to a label or merge them.
 - **Labels:** create, rename, delete; add contacts to one, long-press one in it to take it out; share or export a whole label.
@@ -48,7 +49,7 @@ WhatsApp names a chat only after the numbers in the phone's contacts, so chats w
   - **Back up now** saves a backup file wherever you choose, and **Restore** imports one.
   - Android's own encrypted backup is shown too, with when it last ran; **Backup settings** opens the phone's backup screen, which shows its Google account and has **Back up now**.
 - **Caller ID** (Android 10+): shows the name when a private contact calls (see [Notes & limitations](#notes--limitations)).
-- **Settings:** sort and name format, light/dark/system theme, Material You colours (Android 12+), the country for numbers without a code, one-tap calling, WhatsApp or WhatsApp Business, Caller ID.
+- **Settings:** sort and name format, full names saved as the first name, light/dark/system theme, Material You colours (Android 12+), the country for numbers without a code, one-tap calling, WhatsApp or WhatsApp Business, Caller ID.
 - `.vcf` files opened or shared from any app (Files, Gmail, WhatsApp…) go to the import preview.
 
 ### Import & export formats

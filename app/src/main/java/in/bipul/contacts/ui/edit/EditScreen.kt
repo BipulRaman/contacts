@@ -99,11 +99,13 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
         LaunchedEffect(Unit) { app.nav.pop() }
         return
     }
-    val start = remember(screen) { original ?: blankContact(screen) }
-    val form = rememberSaveable(saver = EditState.saver) { EditState.of(start) }
+    // Settings → "Save full name as first name": one name field, saved whole.
+    val wholeName = remember { app.settings.current.wholeNames }
+    val start = remember(screen) { original ?: blankContact(screen, wholeName) }
+    val form = rememberSaveable(saver = EditState.saver) { EditState.of(start, wholeName) }
     // Numbers typed without a country code get this one (Settings, else the SIM's, else India).
     val country = remember { app.country() }
-    val unchanged = remember(start) { EditState.of(start).result(country) }
+    val unchanged = remember(start) { EditState.of(start, wholeName).result(country) }
     var photo by remember { mutableStateOf<PhotoChange>(PhotoChange.Keep) }
     var preview by remember { mutableStateOf<ImageBitmap?>(null) }
     var badDates by remember { mutableStateOf(emptyList<Int>()) }
@@ -175,7 +177,7 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
                 photo = PhotoChange.Remove
                 preview = null
             })
-            NameFields(form)
+            NameFields(form, wholeName)
             WorkFields(form)
             PhoneFields(form, country)
             EmailFields(form)
@@ -201,15 +203,19 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
     }
 }
 
-/** A new contact, filled in from what was searched for ("Create contact" under no results) and the label it's created in. */
-private fun blankContact(screen: Screen.Edit): Contact {
+/**
+ * A new contact, filled in from what was searched for ("Create contact" under no results) and the label
+ * it's created in. A name searched for is split into first and last name, unless names are kept [wholeName].
+ */
+internal fun blankContact(screen: Screen.Edit, wholeName: Boolean): Contact {
     val text = screen.prefill?.trim().orEmpty()
     val isPhone = text.count(Char::isDigit) >= 3 && text.all { it.isDigit() || it in "+-() ." }
     val isEmail = '@' in text
     val words = if (isPhone || isEmail) emptyList() else text.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val split = !wholeName && words.size > 1
     return Contact(
-        givenName = if (words.size > 1) words.dropLast(1).joinToString(" ") else words.firstOrNull().orEmpty(),
-        familyName = if (words.size > 1) words.last() else "",
+        givenName = if (split) words.dropLast(1).joinToString(" ") else words.joinToString(" "),
+        familyName = if (split) words.last() else "",
         phones = if (isPhone) listOf(Phone(text)) else emptyList(),
         emails = if (isEmail) listOf(Email(text)) else emptyList(),
         labels = listOfNotNull(screen.label),
@@ -339,22 +345,30 @@ private fun PhotoEditor(contact: Contact, preview: ImageBitmap?, change: PhotoCh
 }
 
 @Composable
-private fun NameFields(form: EditState) {
+private fun NameFields(form: EditState, wholeName: Boolean) {
     val c = form.contact
     fun set(change: Contact.() -> Contact) {
         form.contact = form.contact.change()
     }
     Section(R.drawable.ic_person_outline) {
-        if (form.moreFields) Field(c.prefix, { set { copy(prefix = it) } }, stringResource(R.string.name_prefix))
-        Field(c.givenName, { set { copy(givenName = it) } }, stringResource(R.string.first_name))
-        if (form.moreFields) Field(c.middleName, { set { copy(middleName = it) } }, stringResource(R.string.middle_name))
-        Field(c.familyName, { set { copy(familyName = it) } }, stringResource(R.string.last_name))
-        if (form.moreFields) {
-            Field(c.suffix, { set { copy(suffix = it) } }, stringResource(R.string.name_suffix))
-            Field(c.phoneticGiven, { set { copy(phoneticGiven = it) } }, stringResource(R.string.phonetic_first))
-            Field(c.phoneticMiddle, { set { copy(phoneticMiddle = it) } }, stringResource(R.string.phonetic_middle))
-            Field(c.phoneticFamily, { set { copy(phoneticFamily = it) } }, stringResource(R.string.phonetic_last))
-            Field(c.nickname, { set { copy(nickname = it) } }, stringResource(R.string.nickname))
+        if (wholeName) {
+            Field(c.givenName, { set { copy(givenName = it) } }, stringResource(R.string.full_name))
+            if (form.moreFields) {
+                Field(c.phoneticGiven, { set { copy(phoneticGiven = it) } }, stringResource(R.string.phonetic_name))
+                Field(c.nickname, { set { copy(nickname = it) } }, stringResource(R.string.nickname))
+            }
+        } else {
+            if (form.moreFields) Field(c.prefix, { set { copy(prefix = it) } }, stringResource(R.string.name_prefix))
+            Field(c.givenName, { set { copy(givenName = it) } }, stringResource(R.string.first_name))
+            if (form.moreFields) Field(c.middleName, { set { copy(middleName = it) } }, stringResource(R.string.middle_name))
+            Field(c.familyName, { set { copy(familyName = it) } }, stringResource(R.string.last_name))
+            if (form.moreFields) {
+                Field(c.suffix, { set { copy(suffix = it) } }, stringResource(R.string.name_suffix))
+                Field(c.phoneticGiven, { set { copy(phoneticGiven = it) } }, stringResource(R.string.phonetic_first))
+                Field(c.phoneticMiddle, { set { copy(phoneticMiddle = it) } }, stringResource(R.string.phonetic_middle))
+                Field(c.phoneticFamily, { set { copy(phoneticFamily = it) } }, stringResource(R.string.phonetic_last))
+                Field(c.nickname, { set { copy(nickname = it) } }, stringResource(R.string.nickname))
+            }
         }
         TextButton(onClick = { form.moreFields = !form.moreFields }) {
             Text(stringResource(if (form.moreFields) R.string.fewer_name_fields else R.string.more_name_fields))
