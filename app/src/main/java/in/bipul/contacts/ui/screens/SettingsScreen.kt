@@ -185,8 +185,8 @@ fun SettingsTab(prefs: Preferences, padding: PaddingValues) {
         item { SectionHeader(stringResource(R.string.settings_privacy)) }
         item { InfoCard(R.drawable.ic_shield, stringResource(R.string.privacy_text)) }
         item {
-            val backup by app.app.backup.values.collectAsState()
-            Setting(R.drawable.ic_backup, stringResource(R.string.backup), backupSummary(backup, rememberNeedsScreenLock())) {
+            val backup by app.app.backup.states.collectAsState()
+            Setting(R.drawable.ic_backup, stringResource(R.string.backup), backupSummary(backup)) {
                 app.nav.push(Screen.Backup)
             }
         }

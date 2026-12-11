@@ -85,8 +85,9 @@ import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
+import `in`.bipul.contacts.ui.screens.BackupAlert
 import `in`.bipul.contacts.ui.screens.SettingsTab
-import `in`.bipul.contacts.ui.screens.rememberLinkGoogle
+import `in`.bipul.contacts.ui.screens.rememberRestore
 import `in`.bipul.contacts.ui.theme.Depth
 
 private enum class Tab(val title: Int, val icon: Int) {
@@ -163,8 +164,8 @@ private fun ContactsTab(
     val listState = rememberLazyListState()
     var moveHelp by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
-    val backup by app.app.backup.values.collectAsState()
-    val restoreFromDrive = rememberLinkGoogle()
+    val backup by app.app.backup.states.collectAsState()
+    val restore = rememberRestore()
 
     BackHandler(enabled = selection.isNotEmpty()) { selection.clear() }
     BackHandler(enabled = selection.isEmpty() && query.isNotEmpty()) { search.clearText() }
@@ -177,6 +178,7 @@ private fun ContactsTab(
         if (selection.isEmpty()) {
             SearchPill(search, filtered = filter.size, onFilter = { filtering = true })
             if (filter.isNotEmpty()) LabelChips(filter, onRemove = { label -> onFilter(filter - label) }, onClear = { onFilter(emptyList()) })
+            BackupAlert()
         } else {
             SelectionBar(state, selection, all = visible.map { it.contact.id })
         }
@@ -187,8 +189,8 @@ private fun ContactsTab(
                     Button(onClick = { app.nav.push(Screen.Edit(0)) }) { Text(stringResource(R.string.create_contact)) }
                     Spacer(Modifier.height(8.dp))
                     FilledTonalButton(onClick = { app.transfer.pickImport() }) { Text(stringResource(R.string.import_from_file)) }
-                    // A new phone, or a reinstall: linking the Google account brings its backup back.
-                    if (!backup.onDrive) OutlinedButton(onClick = restoreFromDrive) { Text(stringResource(R.string.drive_restore)) }
+                    // A new phone, or a reinstall: the backup file brings them back, and is backed up to from then on.
+                    if (!backup.on) OutlinedButton(onClick = restore) { Text(stringResource(R.string.backup_restore)) }
                     TextButton(onClick = { moveHelp = true }) { Text(stringResource(R.string.move_from_phone)) }
                 }
             }

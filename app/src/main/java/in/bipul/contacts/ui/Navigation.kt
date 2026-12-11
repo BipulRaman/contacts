@@ -54,12 +54,18 @@ sealed interface Screen {
         override val key = "backup"
     }
 
+    /** The backup file needs the user: changes from another phone to review, damage, a newer app's file. */
+    data object SyncReview : Screen {
+        override val key = "sync-review"
+    }
+
     companion object {
         fun parse(key: String): Screen? = when {
             key == Home.key -> Home
             key == Trash.key -> Trash
             key == Merge.key -> Merge
             key == Backup.key -> Backup
+            key == SyncReview.key -> SyncReview
             key.startsWith("details/") -> key.removePrefix("details/").toLongOrNull()?.let(::Details)
             key.startsWith("label/") -> Label(key.removePrefix("label/"))
             key.startsWith("edit/") -> {

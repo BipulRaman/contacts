@@ -15,6 +15,9 @@ object JsonBackup {
 
     const val FORMAT = "in.bipul.contacts.backup"
 
+    /** The file format's version: a file of a higher one comes from a newer app, which this one never overwrites. */
+    const val VERSION = 1
+
     /** [exported] is stamped into the file (automatic backups compare contents with a fixed one). */
     fun write(contacts: List<Contact>, labels: List<String>, photo: (Contact) -> ByteArray?, exported: Instant = Instant.now()): String {
         val list = JSONArray()
@@ -25,7 +28,7 @@ object JsonBackup {
         }
         return JSONObject()
             .put("format", FORMAT)
-            .put("version", 1)
+            .put("version", VERSION)
             .put("exported", exported.toString())
             .put("labels", JSONArray(labels))
             .put("contacts", list)
@@ -56,15 +59,15 @@ object JsonBackup {
     }
 
     /**
-     * The sync file the user's phones share: a full backup (Restore takes its contacts like any
-     * backup's) that also carries Trash, and what was deleted for good and when, for the other phones.
-     * Written in a fixed order, so the same contacts always make the same file.
+     * The automatic backup file, which the user's phones also sync through: a full backup (Restore
+     * takes its contacts like any backup's) that also carries Trash, what was deleted for good and
+     * when, and which save of the file it is, by which phone. Written in a fixed order.
      */
-    fun writeSync(s: SyncSnapshot, exported: Instant = Instant.now(), photos: Boolean = true): String {
+    fun writeSync(s: SyncSnapshot, exported: Instant = Instant.now()): String {
         fun contacts(items: List<SyncedContact>) = JSONArray().apply {
             for (item in items.sortedBy { it.contact.uid }) {
                 val o = ContactJson.toJson(item.contact.copy(photo = 0))
-                if (photos) item.photo?.let { o.put("photoData", Base64.getEncoder().encodeToString(it)) }
+                item.photo?.let { o.put("photoData", Base64.getEncoder().encodeToString(it)) }
                 put(o)
             }
         }
@@ -72,18 +75,25 @@ object JsonBackup {
             for (key in m.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)) put(key, m.getValue(key))
         }
         val (trash, active) = s.contacts.partition { it.contact.inTrash }
+        val sync = JSONObject().put("deleted", times(s.gone)).put("labels", times(s.labels)).put("deletedLabels", times(s.goneLabels))
+        if (s.generation > 0) sync.put("generation", s.generation)
+        if (s.writer.isNotEmpty()) sync.put("writer", s.writer)
+        if (s.written > 0) sync.put("written", s.written)
         return JSONObject()
             .put("format", FORMAT)
-            .put("version", 1)
+            .put("version", VERSION)
             .put("exported", exported.toString())
             .put("labels", JSONArray(s.labels.keys.sortedWith(String.CASE_INSENSITIVE_ORDER)))
             .put("contacts", contacts(active))
             .put("trash", contacts(trash))
-            .put("sync", JSONObject().put("deleted", times(s.gone)).put("labels", times(s.labels)).put("deletedLabels", times(s.goneLabels)))
+            .put("sync", sync)
             .toString(2)
     }
 
-    /** A sync file. Any full backup reads as one: a backup from before syncing just has no deletions to pass on. */
+    /**
+     * A backup file, as automatic backup syncs with it. Any full backup reads as one (an export just
+     * has no Trash, deletions or save count). [NewerBackupException]: a newer app version saved it.
+     */
     fun readSync(text: String): SyncSnapshot {
         val root = try {
             JSONObject(text.trim())
@@ -91,6 +101,7 @@ object JsonBackup {
             throw UnreadableFileException()
         }
         if (root.optString("format") != FORMAT) throw UnreadableFileException()
+        if (root.optInt("version", VERSION) > VERSION) throw NewerBackupException()
         fun contacts(key: String, trash: Boolean): List<SyncedContact> {
             val array = root.optJSONArray(key) ?: return emptyList()
             return (0 until array.length()).mapNotNull { array.optJSONObject(it) }.mapNotNull { o ->
@@ -108,7 +119,15 @@ object JsonBackup {
         root.optJSONArray("labels")?.let { names ->
             for (i in 0 until names.length()) names.optString(i).takeIf { it.isNotBlank() }?.let { labels.putIfAbsent(it, 0L) }
         }
-        return SyncSnapshot(contacts("contacts", trash = false) + contacts("trash", trash = true), times("deleted", false), labels, times("deletedLabels", true))
+        return SyncSnapshot(
+            contacts = contacts("contacts", trash = false) + contacts("trash", trash = true),
+            gone = times("deleted", false),
+            labels = labels,
+            goneLabels = times("deletedLabels", true),
+            generation = sync?.optLong("generation")?.coerceAtLeast(0) ?: 0,
+            writer = sync?.optString("writer").orEmpty().take(80),
+            written = sync?.optLong("written")?.coerceAtLeast(0) ?: 0,
+        )
     }
 
     private fun photoData(o: JSONObject): ByteArray? =

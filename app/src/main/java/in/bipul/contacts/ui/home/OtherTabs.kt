@@ -67,7 +67,6 @@ import `in`.bipul.contacts.ui.components.SectionHeader
 import `in`.bipul.contacts.ui.components.TabTitle
 import `in`.bipul.contacts.ui.components.TextInputDialog
 import `in`.bipul.contacts.ui.screens.backupSummary
-import `in`.bipul.contacts.ui.screens.rememberNeedsScreenLock
 import `in`.bipul.contacts.ui.theme.Depth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -220,8 +219,8 @@ internal fun OrganiseTab(state: ContactsState, prefs: Preferences, padding: Padd
         item { OrganiseItem(R.drawable.ic_new_label, stringResource(R.string.create_label)) { creating = true } }
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp)) }
         item {
-            val backup by app.app.backup.values.collectAsState()
-            OrganiseItem(R.drawable.ic_backup, stringResource(R.string.backup), backupSummary(backup, rememberNeedsScreenLock())) {
+            val backup by app.app.backup.states.collectAsState()
+            OrganiseItem(R.drawable.ic_backup, stringResource(R.string.backup), backupSummary(backup)) {
                 app.nav.push(Screen.Backup)
             }
         }

@@ -224,91 +224,64 @@ class ContactStore(
     fun trashDaysLeft(c: Contact): Int =
         (TRASH_DAYS - TimeUnit.MILLISECONDS.toDays(now() - c.deleted)).toInt().coerceIn(0, TRASH_DAYS.toInt())
 
-    /** Everything here as the sync file carries it to the user's other phones (photos read from disk). */
-    suspend fun syncSnapshot(): SyncSnapshot = locked {
-        SyncSnapshot(
-            contacts = state.value.all.map { SyncedContact(it, if (it.photo != 0L) photos.read(it.uid) else null) },
-            gone = readTimes(GONE, UID),
-            labels = readTimes(LABELS, NAME, CREATED),
-            goneLabels = readTimes(GONE_LABELS, NAME),
-        )
-    }
+    /** Everything here as the backup file carries it to the user's other phones (photos read from disk). */
+    suspend fun syncSnapshot(): SyncSnapshot = locked { snapshot() }
 
     /**
-     * Brings in another phone's contacts, from the sync file. Of two versions of a contact the later
-     * edit wins; one deleted for good there is deleted here too, unless edited here since; and labels
-     * follow their latest creation or deletion. True if anything here changed.
+     * Makes the contacts what [transform] returns for them as they are right now (a reviewed sync, or
+     * undoing one), in one go, so nothing saved meanwhile is lost. Contacts left out of the result are
+     * deleted for good, and labels follow the result's. The contacts before and after, or null if
+     * [transform] returned null (nothing changed).
      */
-    suspend fun applySync(remote: SyncSnapshot): Boolean = locked {
-        val db = helper.writableDatabase
-        val gone = readTimes(GONE, UID)
-        val mine = state.value.all.associateByTo(HashMap()) { it.uid }
-        var changed = false
+    suspend fun applySync(transform: (SyncSnapshot) -> SyncSnapshot?): Pair<SyncSnapshot, SyncSnapshot>? = locked {
+        val before = snapshot()
+        val target = transform(before) ?: return@locked null
+        val t = now()
+        val mine = state.value.all.associateBy { it.uid }
+        val photosHere = before.contacts.associate { it.contact.uid to it.photo }
+        val kept = HashSet<String>()
+        val result = ArrayList<Contact>()
         transaction {
-            for (item in remote.contacts) {
+            for (item in target.contacts) {
                 val theirs = item.contact
-                if (theirs.uid.isEmpty()) continue
+                if (theirs.uid.isEmpty() || !kept.add(theirs.uid)) continue
                 val here = mine[theirs.uid]
-                if (here == null && (gone[theirs.uid] ?: -1L) >= theirs.updated) continue
-                if (here != null && theirs.updated <= here.updated) continue
-                var c = theirs.copy(id = here?.id ?: 0, photo = 0)
-                if (item.photo != null) {
-                    photos.write(c.uid, item.photo)
-                    c = c.copy(photo = theirs.updated.coerceAtLeast(1))
-                } else if (here != null) {
+                val samePhoto = item.photo.contentEquals(photosHere[theirs.uid])
+                if (here != null && samePhoto && here.copy(id = 0, photo = 0) == theirs.copy(id = 0, photo = 0)) {
+                    result += here
+                    continue
+                }
+                var c = theirs.copy(id = here?.id ?: 0, photo = here?.photo ?: 0)
+                if (item.photo == null) {
                     photos.delete(c.uid)
+                    c = c.copy(photo = 0)
+                } else if (!samePhoto) {
+                    photos.write(c.uid, item.photo)
+                    c = c.copy(photo = t)
                 }
-                c = put(c)
-                mine[c.uid] = c
-                changed = true
+                result += put(c)
             }
-            for ((uid, at) in remote.gone) {
-                val here = mine[uid]
-                // Edited here after it was deleted there: the edit wins.
-                if (here != null && here.updated > at) continue
-                if (here != null) {
-                    db.delete(CONTACTS, "$ID = ?", arrayOf(here.id.toString()))
-                    photos.delete(uid)
-                    mine.remove(uid)
-                    changed = true
-                }
-                if ((gone[uid] ?: -1L) < at) putTime(GONE, UID, uid, at)
+            deleteRows(state.value.all.filter { it.uid !in kept })
+            val db = helper.writableDatabase
+            val labels = readTimes(LABELS, NAME, CREATED)
+            val wanted = target.labels.keys.mapTo(HashSet()) { it.lowercase() }
+            for ((name, at) in target.labels) {
+                if (name in labels) continue
+                db.insertWithOnConflict(LABELS, null, ContentValues().apply { put(NAME, name); put(CREATED, at.takeIf { it > 0 } ?: t) }, SQLiteDatabase.CONFLICT_IGNORE)
+                db.delete(GONE_LABELS, "$NAME = ?", arrayOf(name))
             }
-            if (syncLabels(remote)) changed = true
+            for (name in labels.keys) if (name.lowercase() !in wanted) removeLabel(name, keepTrace = true)
         }
-        if (changed) publish(mine.values.sortedBy { it.id }, readTimes(LABELS, NAME, CREATED).keys.toList())
-        changed
+        publish(result.sortedBy { it.id }, readTimes(LABELS, NAME, CREATED).keys.toList())
+        before to snapshot()
     }
 
-    /** A label lives if it was created (here or there) after it was last deleted (here or there). */
-    private fun syncLabels(remote: SyncSnapshot): Boolean {
-        val db = helper.writableDatabase
-        val created = readTimes(LABELS, NAME, CREATED)
-        val deleted = readTimes(GONE_LABELS, NAME)
-        for ((name, at) in remote.goneLabels) {
-            if ((deleted[name] ?: -1L) < at) {
-                putTime(GONE_LABELS, NAME, name, at)
-                deleted[name] = at
-            }
-        }
-        var changed = false
-        for (name in (created.keys + remote.labels.keys).distinctBy { it.lowercase() }) {
-            val born = maxOf(created[name] ?: -1L, remote.labels[name] ?: -1L)
-            val alive = born > (deleted[name] ?: -1L)
-            val here = name in created
-            if (alive && !here) {
-                db.insertWithOnConflict(LABELS, null, ContentValues().apply { put(NAME, name); put(CREATED, born) }, SQLiteDatabase.CONFLICT_IGNORE)
-                changed = true
-            } else if (!alive && here) {
-                db.delete(LABELS, "$NAME = ?", arrayOf(name))
-                changed = true
-            } else if (alive && created.getValue(name) < born) {
-                // Created on both phones: both keep the later time, so their files come out the same.
-                db.update(LABELS, ContentValues().apply { put(CREATED, born) }, "$NAME = ?", arrayOf(name))
-            }
-        }
-        return changed
-    }
+    private fun snapshot() = SyncSnapshot(
+        contacts = state.value.all.map { SyncedContact(it, if (it.photo != 0L) photos.read(it.uid) else null) },
+        gone = readTimes(GONE, UID),
+        labels = readTimes(LABELS, NAME, CREATED),
+        goneLabels = readTimes(GONE_LABELS, NAME),
+    )
 
     private suspend fun <T> locked(block: () -> T): T = withContext(io) {
         mutex.withLock {

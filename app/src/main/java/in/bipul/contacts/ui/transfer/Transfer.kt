@@ -45,7 +45,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import `in`.bipul.contacts.R
-import `in`.bipul.contacts.backup.BackupStatus
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactStore
 import `in`.bipul.contacts.formats.ExportFormat
@@ -70,7 +69,6 @@ class ImportPreview(val file: ImportFile, val known: Int)
 class Transfer internal constructor(
     private val context: Context,
     private val store: ContactStore,
-    private val backup: BackupStatus,
     private val country: () -> String,
     private val wholeNames: () -> Boolean,
     private val say: (String) -> Unit,
@@ -95,6 +93,9 @@ class Transfer internal constructor(
 
     /** A vCard shared as text rather than as a file. */
     fun importText(text: String) = read { listOf(text.toByteArray()) }
+
+    /** A file already read (the copy of a backup file automatic backup replaced). */
+    fun importBytes(bytes: ByteArray) = read { listOf(bytes) }
 
     private fun read(load: () -> List<ByteArray>) {
         scope.launch {
@@ -160,14 +161,6 @@ class Transfer internal constructor(
         createFile(format.fileName(), format.mimeType)
     }
 
-    /** Backup screen's "Back up now": every contact as a full backup file, saved where the user picks (Drive, OneDrive, the phone). */
-    fun backUp() {
-        val contacts = store.current.contacts
-        if (contacts.isEmpty()) return
-        pendingExport = ExportFormat.JSON to contacts.map { it.id }
-        createFile(ExportFormat.JSON.fileName(), ExportFormat.JSON.mimeType)
-    }
-
     internal fun onTarget(uri: Uri?) {
         val (format, ids) = pendingExport ?: return
         pendingExport = null
@@ -177,15 +170,11 @@ class Transfer internal constructor(
             try {
                 val wanted = ids.toSet()
                 val contacts = store.current.contacts.filter { it.id in wanted }
-                // Every contact in a full backup file: what the Backup screen reports as the last backup file.
-                val fullBackup = format == ExportFormat.JSON && contacts.size == store.current.contacts.size
                 withContext(Dispatchers.IO) {
                     val bytes = Formats.write(format, contacts, store.current.labels) { store.photos.read(it.uid) }
                     context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IOException()
-                    if (fullBackup) backup.recordFile(System.currentTimeMillis(), contacts.size)
                 }
-                val done = if (fullBackup) R.plurals.backup_saved else R.plurals.exported
-                say(context.resources.getQuantityString(done, contacts.size, contacts.size))
+                say(context.resources.getQuantityString(R.plurals.exported, contacts.size, contacts.size))
             } catch (e: IOException) {
                 say(context.getString(R.string.export_failed))
             } catch (e: SecurityException) {
@@ -227,7 +216,6 @@ internal class CreateFile : ActivityResultContract<Pair<String, String>, Uri?>()
 @Composable
 fun rememberTransfer(
     store: ContactStore,
-    backup: BackupStatus,
     country: () -> String,
     wholeNames: () -> Boolean,
     say: (String) -> Unit,
@@ -235,7 +223,7 @@ fun rememberTransfer(
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val transfer = remember(context) { Transfer(context, store, backup, country, wholeNames, say, scope) }
+    val transfer = remember(context) { Transfer(context, store, country, wholeNames, say, scope) }
     // An export waiting for the save dialog survives the app being killed behind it.
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     if (transfer.pendingExport == null && pending != null) {

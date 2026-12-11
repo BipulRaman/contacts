@@ -15,6 +15,9 @@ class ImportFile(val format: ImportFormat, val contacts: List<ParsedContact>, va
 /** The file isn't a contacts file the app can read. */
 class UnreadableFileException : Exception("Not a contacts file")
 
+/** A backup saved by a newer version of the app, in a format this one may not read in full. */
+class NewerBackupException : Exception("Saved by a newer version of Private Contacts")
+
 enum class ExportFormat(val extension: String, val mimeType: String, private val namePart: String) {
     VCARD("vcf", "text/x-vcard", ""),
     VCARD_4("vcf", "text/x-vcard", "-vcard4"),

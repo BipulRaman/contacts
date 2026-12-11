@@ -124,56 +124,34 @@ class ContactStoreTest {
     }
 
     @Test
-    fun `another phone's later edits, new contacts and deletions come in, its older copies don't`() = runBlocking {
+    fun `a reviewed sync makes the contacts exactly what it says, photos and labels included, in one go`() = runBlocking {
         val here = store()
-        val a = here.save(rahul)
+        val a = here.save(rahul, PhotoChange.Set(byteArrayOf(1, 2)))
         val b = here.save(Contact(givenName = "Neha"))
-        val old = here.save(Contact(givenName = "Old"))
-        val remote = SyncSnapshot(
+        here.createLabel("Gym")
+        val target = SyncSnapshot(
             contacts = listOf(
-                SyncedContact(a.copy(id = 0, notes = "Edited there", updated = clock + 10), byteArrayOf(7)),
-                SyncedContact(b.copy(id = 0, givenName = "Stale", updated = clock - 10), null),
-                SyncedContact(Contact(uid = "new", givenName = "Priya", created = clock + 5, updated = clock + 5), null),
+                SyncedContact(a.copy(id = 0, photo = 0, notes = "Edited there", updated = clock + 10), byteArrayOf(7)),
+                SyncedContact(Contact(uid = "new", givenName = "Priya", labels = listOf("Work"), created = clock + 5, updated = clock + 5), null),
             ),
-            gone = mapOf(old.uid to clock + 20),
-            labels = SyncSnapshot.labelMap(),
+            gone = emptyMap(),
+            labels = SyncSnapshot.labelMap().apply {
+                put("Family", 1L)
+                put("Work", 2L)
+            },
             goneLabels = SyncSnapshot.labelMap(),
         )
-        assertTrue(here.applySync(remote))
-        assertEquals(listOf("Neha", "Priya", "Rahul"), here.current.all.map { it.givenName }.sorted())
+        val (before, after) = here.applySync { target }!!
+        assertEquals(setOf("Rahul", "Neha"), before.contacts.map { it.contact.givenName }.toSet())
+        assertEquals(listOf("Priya", "Rahul"), here.current.all.map { it.givenName }.sorted())
         assertEquals("Edited there", here.current.find(a.id)!!.notes)
         assertArrayEquals(byteArrayOf(7), here.photos.read(a.uid))
+        assertEquals(listOf("Family", "Work"), here.current.labels)
+        assertTrue("Neha is deleted for good", b.uid in after.gone)
+        assertTrue("Gym" in after.goneLabels)
 
-        assertFalse("nothing new the second time", here.applySync(remote))
-        val olderCopy = SyncSnapshot(listOf(SyncedContact(old.copy(id = 0), null)), emptyMap(), SyncSnapshot.labelMap(), SyncSnapshot.labelMap())
-        assertFalse("a contact deleted after its last edit stays deleted", here.applySync(olderCopy))
-        assertTrue(store().apply { load() }.current.all.none { it.uid == old.uid })
-    }
-
-    @Test
-    fun `a label deleted on another phone goes here too, unless created here after`() = runBlocking {
-        val s = store()
-        s.createLabel("Work")
-        s.createLabel("Gym")
-        val deletions = SyncSnapshot.labelMap().apply {
-            put("work", clock + 1)
-            put("Gym", clock - 1)
-        }
-        assertTrue(s.applySync(SyncSnapshot(emptyList(), emptyMap(), SyncSnapshot.labelMap(), deletions)))
-        assertEquals(listOf("Gym"), s.current.labels)
-        assertTrue("Work" in s.syncSnapshot().goneLabels)
-    }
-
-    @Test
-    fun `a label created on both phones ends up the same on both, so neither rewrites the file`() = runBlocking {
-        val here = store()
-        here.createLabel("Work")
-        val there = SyncSnapshot.labelMap().apply { put("Work", clock + 50) }
-        assertFalse(here.applySync(SyncSnapshot(emptyList(), emptyMap(), there, SyncSnapshot.labelMap())))
-        assertEquals(clock + 50, here.syncSnapshot().labels["Work"])
-        val older = SyncSnapshot.labelMap().apply { put("Work", clock - 50) }
-        here.applySync(SyncSnapshot(emptyList(), emptyMap(), older, SyncSnapshot.labelMap()))
-        assertEquals(clock + 50, here.syncSnapshot().labels["Work"])
+        assertNull("nothing changes when the sync is called off", here.applySync { null })
+        assertEquals(listOf("Priya", "Rahul"), store().apply { load() }.current.all.map { it.givenName }.sorted())
     }
 
     @Test

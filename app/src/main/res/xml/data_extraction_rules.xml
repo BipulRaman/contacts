@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12+: the contacts (database, settings, photos) go along in phone-to-phone transfers,
-     and into the Google cloud backup only when it is end-to-end encrypted with the screen lock. -->
+<!-- Android 12+: the contacts (database, photos) and settings go along in phone-to-phone transfers,
+     and into the Google cloud backup only when it is end-to-end encrypted with the screen lock.
+     Automatic backup's file and sync state (backup.xml, no_backup/) stay on this phone. -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">
         <include domain="database" path="." />
-        <include domain="sharedpref" path="." />
+        <include domain="sharedpref" path="settings.xml" />
         <include domain="file" path="photos/" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
-        <include domain="sharedpref" path="." />
+        <include domain="sharedpref" path="settings.xml" />
         <include domain="file" path="photos/" />
     </device-transfer>
 </data-extraction-rules>

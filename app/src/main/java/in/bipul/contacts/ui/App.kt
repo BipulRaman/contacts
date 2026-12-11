@@ -36,12 +36,12 @@ import `in`.bipul.contacts.ui.home.HomeScreen
 import `in`.bipul.contacts.ui.screens.BackupScreen
 import `in`.bipul.contacts.ui.screens.LabelScreen
 import `in`.bipul.contacts.ui.screens.MergeScreen
+import `in`.bipul.contacts.ui.screens.SyncReviewScreen
 import `in`.bipul.contacts.ui.screens.TrashScreen
 import `in`.bipul.contacts.ui.theme.ContactsTheme
 import `in`.bipul.contacts.ui.theme.LocalDarkTheme
 import `in`.bipul.contacts.ui.transfer.TransferDialogs
 import `in`.bipul.contacts.ui.transfer.rememberTransfer
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Something another app (or a Caller ID notification) asked the app to do. */
@@ -57,7 +57,7 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
     val prefs by app.settings.values.collectAsState()
     LaunchedEffect(Unit) {
         app.store.load()
-        app.autoBackup.start()
+        app.backup.start()
     }
     ContactsTheme(prefs) {
         val dark = LocalDarkTheme.current
@@ -75,16 +75,14 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
         val country: () -> String = remember { { app.country() } }
         val wholeNames: () -> Boolean = remember { { app.settings.current.wholeNames } }
         val actions = rememberContactActions(app.store, app.settings, country, say)
-        val transfer = rememberTransfer(app.store, app.backup, country, wholeNames, say)
+        val transfer = rememberTransfer(app.store, country, wholeNames, say)
         val nav = rememberNavigator()
         val appState = remember { AppState(app, nav, actions, transfer, snackbar, scope) }
         val photos = remember { PhotoCache(app.store.photos) }
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
         LifecycleResumeEffect(Unit) {
-            // Android may have backed the app up (in a process of its own) while it was away, and the
-            // user's other phone may have changed contacts.
-            scope.launch(Dispatchers.IO) { app.backup.refresh() }
-            app.autoBackup.syncSoon()
+            // The user's other phone may have changed the backup file meanwhile, or a backup may have failed.
+            app.backup.check()
             onPauseOrDispose { }
         }
 
@@ -134,6 +132,7 @@ private fun ScreenContent(screen: Screen, state: ContactsState, prefs: Preferenc
         is Screen.Label -> LabelScreen(screen.name, state, prefs)
         Screen.Trash -> TrashScreen(state, prefs)
         Screen.Merge -> MergeScreen(state, prefs)
-        Screen.Backup -> BackupScreen(state, prefs)
+        Screen.Backup -> BackupScreen()
+        Screen.SyncReview -> SyncReviewScreen()
     }
 }

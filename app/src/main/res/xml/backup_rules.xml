@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 8–11: the same as data_extraction_rules.xml. Android 9+ honours requireFlags, so the
-     cloud backup only takes the contacts when it's encrypted with the screen lock. -->
+     cloud backup only takes the contacts when it's encrypted with the screen lock. Automatic
+     backup's file and sync state (backup.xml, no_backup/) stay on this phone. -->
 <full-backup-content>
     <include domain="database" path="." requireFlags="clientSideEncryption" />
-    <include domain="sharedpref" path="." requireFlags="clientSideEncryption" />
+    <include domain="sharedpref" path="settings.xml" requireFlags="clientSideEncryption" />
     <include domain="file" path="photos/" requireFlags="clientSideEncryption" />
     <include domain="database" path="." requireFlags="deviceToDeviceTransfer" />
-    <include domain="sharedpref" path="." requireFlags="deviceToDeviceTransfer" />
+    <include domain="sharedpref" path="settings.xml" requireFlags="deviceToDeviceTransfer" />
     <include domain="file" path="photos/" requireFlags="deviceToDeviceTransfer" />
 </full-backup-content>

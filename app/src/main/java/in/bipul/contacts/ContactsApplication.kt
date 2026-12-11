@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import `in`.bipul.contacts.actions.PhoneNumbers
 import `in`.bipul.contacts.backup.AutoBackup
-import `in`.bipul.contacts.backup.BackupStatus
 import `in`.bipul.contacts.data.ContactStore
 import `in`.bipul.contacts.data.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -21,10 +20,8 @@ class ContactsApplication : Application() {
 
     val store: ContactStore by lazy { ContactStore(this) }
 
-    /** When the contacts were last backed up, by Android or to a file. */
-    val backup: BackupStatus by lazy { BackupStatus(noBackupFilesDir) }
-
-    val autoBackup: AutoBackup by lazy { AutoBackup(this, store, settings, backup, scope) }
+    /** Automatic backup to a file the user picks, and syncing with their other phone through it. Its settings stay on this phone. */
+    val backup: AutoBackup by lazy { AutoBackup(this, store, getSharedPreferences("backup", MODE_PRIVATE), scope) }
 
     /** The country for numbers saved without a country code (Settings, else SIM / network / language). */
     fun country(): String = PhoneNumbers.defaultCountry(this, settings.current.country)
