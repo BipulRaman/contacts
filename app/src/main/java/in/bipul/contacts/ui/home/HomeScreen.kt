@@ -133,9 +133,22 @@ enum class ContactsView(@StringRes val title: Int, @DrawableRes val icon: Int) {
     HIDDEN(R.string.view_hidden, R.drawable.ic_visibility_off),
 }
 
-/** Whether [c] is in any of [labels]; with none, everyone is. */
-private fun inAnyLabel(c: Contact, labels: List<String>): Boolean =
-    labels.isEmpty() || c.labels.any { l -> labels.any { it.equals(l, ignoreCase = true) } }
+/** What the Contacts list is filtered to: contacts in any of [labels], in none ([untagged]) or in several ([multiple]). */
+data class LabelFilter(val labels: List<String> = emptyList(), val untagged: Boolean = false, val multiple: Boolean = false) {
+    val isEmpty: Boolean get() = labels.isEmpty() && !untagged && !multiple
+
+    /** How many filters are ticked. */
+    val size: Int get() = labels.size + (if (untagged) 1 else 0) + (if (multiple) 1 else 0)
+
+    /** Whether [c] passes any of the filters (without one, everyone does); [state] knows the labels there are. */
+    fun matches(c: Contact, state: ContactsState): Boolean {
+        if (isEmpty) return true
+        if (c.labels.any { l -> labels.any { it.equals(l, ignoreCase = true) } }) return true
+        if (!untagged && !multiple) return false
+        val n = state.labelCount(c)
+        return (untagged && n == 0) || (multiple && n >= 2)
+    }
+}
 
 /** The app's page in Android's Settings, where permissions Android stopped asking for can be allowed. */
 internal fun appSettings(packageName: String): Intent =
@@ -148,9 +161,14 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
     var tab by rememberSaveable { mutableStateOf(Tab.CONTACTS) }
     var view by rememberSaveable { mutableStateOf(ContactsView.ALL) }
     val selection = remember { mutableStateListOf<Long>() }
-    // The labels the Contacts list is filtered to (contacts in any of them); a label deleted since drops out.
+    // What the Contacts list is filtered to: labels (contacts in any of them; a label deleted since drops
+    // out), Untagged and Multiple tagged.
     var chosenLabels by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val filter = remember(chosenLabels, state.labels) { state.labels.filter { l -> chosenLabels.any { it.equals(l, ignoreCase = true) } } }
+    var untagged by rememberSaveable { mutableStateOf(false) }
+    var multiple by rememberSaveable { mutableStateOf(false) }
+    val filter = remember(chosenLabels, untagged, multiple, state.labels) {
+        LabelFilter(state.labels.filter { l -> chosenLabels.any { it.equals(l, ignoreCase = true) } }, untagged, multiple)
+    }
     // Kept here, not in their tabs, so each search stays as typed while you look at another tab.
     val search = rememberTextFieldState()
     val callSearch = rememberTextFieldState()
@@ -201,7 +219,7 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
             }
             if (tab == Tab.CONTACTS && selection.isEmpty() && state.contacts.isNotEmpty()) {
                 // Filtered to one label, a new contact goes in it (as in Google Contacts); made on Hidden, it's hidden.
-                FloatingActionButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.singleOrNull(), hidden = view == ContactsView.HIDDEN)) }) {
+                FloatingActionButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.labels.singleOrNull(), hidden = view == ContactsView.HIDDEN)) }) {
                     Glyph(R.drawable.ic_add, stringResource(R.string.create_contact))
                 }
             }
@@ -209,7 +227,11 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
     ) { padding ->
         when (tab) {
             Tab.CALLS -> CallsTab(state, prefs, padding, callSearch)
-            Tab.CONTACTS -> ContactsTab(state, search, view, { view = it }, prefs, selection, padding, filter) { chosenLabels = it }
+            Tab.CONTACTS -> ContactsTab(state, search, view, { view = it }, prefs, selection, padding, filter) { f ->
+                chosenLabels = f.labels
+                untagged = f.untagged
+                multiple = f.multiple
+            }
             Tab.ORGANISE -> OrganiseTab(state, prefs, padding)
             Tab.SETTINGS -> SettingsTab(prefs, padding)
         }
@@ -229,8 +251,8 @@ private fun ContactsTab(
     prefs: Preferences,
     selection: SnapshotStateList<Long>,
     padding: PaddingValues,
-    filter: List<String>,
-    onFilter: (List<String>) -> Unit,
+    filter: LabelFilter,
+    onFilter: (LabelFilter) -> Unit,
 ) {
     val app = LocalAppState.current
     val query = search.text.toString()
@@ -244,7 +266,7 @@ private fun ContactsTab(
         ContactsView.HIDDEN -> hiddenEntries
     }
     val q = remember(query) { Query(query) }
-    val visible = remember(entries, q, filter) { entries.filter { it.matches(q) && inAnyLabel(it.contact, filter) } }
+    val visible = remember(entries, q, filter, state.labels) { entries.filter { it.matches(q) && filter.matches(it.contact, state) } }
     val favourites = remember(visible, query) { if (query.isBlank()) visible.filter { it.contact.starred } else emptyList() }
     // A search finds people in the other list too: say so, rather than leave them out of sight.
     val elsewhere = remember(view, q, filter, hiddenEntries, openEntries) {
@@ -253,7 +275,7 @@ private fun ContactsTab(
             ContactsView.OPEN -> hiddenEntries
             ContactsView.HIDDEN -> openEntries
         }
-        if (q.isEmpty) 0 else other.count { it.matches(q) && inAnyLabel(it.contact, filter) }
+        if (q.isEmpty) 0 else other.count { it.matches(q) && filter.matches(it.contact, state) }
     }
     val listState = rememberLazyListState()
     var filtering by rememberSaveable { mutableStateOf(false) }
@@ -299,7 +321,7 @@ private fun ContactsTab(
             ),
         )
         if (selection.isEmpty()) {
-            if (filter.isNotEmpty()) LabelChips(filter, onRemove = { label -> onFilter(filter - label) }, onClear = { onFilter(emptyList()) })
+            if (!filter.isEmpty) FilterChips(filter, onFilter)
             BackupAlert()
         }
         when {
@@ -317,9 +339,9 @@ private fun ContactsTab(
             ) {
                 if (query.isBlank()) {
                     // Only the label filter can leave nobody to show.
-                    Text(stringResource(R.string.filter_empty, filter.joinToString(", ")), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.filter_empty, filterNames(filter).joinToString(", ")), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(16.dp))
-                    FilledTonalButton(onClick = { onFilter(emptyList()) }) { Text(stringResource(R.string.clear_filter)) }
+                    FilledTonalButton(onClick = { onFilter(LabelFilter()) }) { Text(stringResource(R.string.clear_filter)) }
                 } else {
                     Text(stringResource(R.string.no_results, query), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     if (elsewhere > 0) {
@@ -328,7 +350,7 @@ private fun ContactsTab(
                     }
                     Spacer(Modifier.height(16.dp))
                     FilledTonalButton(onClick = {
-                        app.nav.push(Screen.Edit(0, label = filter.singleOrNull(), prefill = query.trim(), hidden = view == ContactsView.HIDDEN))
+                        app.nav.push(Screen.Edit(0, label = filter.labels.singleOrNull(), prefill = query.trim(), hidden = view == ContactsView.HIDDEN))
                     }) {
                         Text(stringResource(R.string.create_contact))
                     }
@@ -401,7 +423,9 @@ private fun ContactsTab(
     }
     if (filtering) {
         val count = { label: String -> entries.count { e -> e.contact.labels.any { it.equals(label, ignoreCase = true) } } }
-        LabelFilterDialog(state.labels, count, filter, onFilter) { filtering = false }
+        val untagged = remember(entries, state.labels) { entries.count { state.labelCount(it.contact) == 0 } }
+        val multiple = remember(entries, state.labels) { entries.count { state.labelCount(it.contact) >= 2 } }
+        LabelFilterDialog(state.labels, count, untagged, multiple, filter, onFilter) { filtering = false }
     }
 }
 
@@ -611,31 +635,59 @@ internal fun SearchPill(search: TextFieldState, @StringRes hint: Int = R.string.
     }
 }
 
-/** The labels the list is filtered to: tapping one takes it off the filter. */
+/** The names of what the list is filtered to: Untagged and Multiple tagged first, then the labels. */
 @Composable
-private fun LabelChips(labels: List<String>, onRemove: (String) -> Unit, onClear: () -> Unit) {
+private fun filterNames(filter: LabelFilter): List<String> = buildList {
+    if (filter.untagged) add(stringResource(R.string.untagged))
+    if (filter.multiple) add(stringResource(R.string.multiple_tagged))
+    addAll(filter.labels)
+}
+
+/** What the list is filtered to, as chips: tapping one takes it off the filter. */
+@Composable
+private fun FilterChips(filter: LabelFilter, onChange: (LabelFilter) -> Unit) {
+    val untagged = stringResource(R.string.untagged)
+    val multiple = stringResource(R.string.multiple_tagged)
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
     ) {
-        items(labels, key = { it }) { label ->
-            InputChip(
-                selected = true,
-                onClick = { onRemove(label) },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Glyph(R.drawable.ic_label, null, Modifier.size(18.dp)) },
-                trailingIcon = { Glyph(R.drawable.ic_close, stringResource(R.string.cd_remove_filter, label), Modifier.size(18.dp)) },
-            )
+        if (filter.untagged) item(key = "untagged") { FilterChip(untagged, R.drawable.ic_label_off) { onChange(filter.copy(untagged = false)) } }
+        if (filter.multiple) item(key = "multiple") { FilterChip(multiple, R.drawable.ic_labels) { onChange(filter.copy(multiple = false)) } }
+        items(filter.labels, key = { "label-$it" }) { label ->
+            FilterChip(label, R.drawable.ic_label) { onChange(filter.copy(labels = filter.labels - label)) }
         }
-        if (labels.size > 1) item(key = "clear") { TextButton(onClick = onClear) { Text(stringResource(R.string.clear_filter)) } }
+        if (filter.size > 1) item(key = "clear") { TextButton(onClick = { onChange(LabelFilter()) }) { Text(stringResource(R.string.clear_filter)) } }
     }
 }
 
-/** Picks the labels the Contacts list shows (contacts in any of them); each tick applies straight away. */
 @Composable
-private fun LabelFilterDialog(labels: List<String>, count: (String) -> Int, chosen: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+private fun FilterChip(text: String, @DrawableRes icon: Int, onRemove: () -> Unit) {
+    InputChip(
+        selected = true,
+        onClick = onRemove,
+        label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Glyph(icon, null, Modifier.size(18.dp)) },
+        trailingIcon = { Glyph(R.drawable.ic_close, stringResource(R.string.cd_remove_filter, text), Modifier.size(18.dp)) },
+    )
+}
+
+/**
+ * Picks what the Contacts list shows: Untagged (in no label), Multiple tagged (in several), and labels;
+ * contacts passing any of them show. Each tick applies straight away.
+ */
+@Composable
+private fun LabelFilterDialog(
+    labels: List<String>,
+    count: (String) -> Int,
+    untagged: Int,
+    multiple: Int,
+    chosen: LabelFilter,
+    onChange: (LabelFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.action_filter)) },
@@ -644,27 +696,17 @@ private fun LabelFilterDialog(labels: List<String>, count: (String) -> Int, chos
                 Text(stringResource(R.string.filter_no_labels), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    items(labels, key = { it }) { label ->
-                        val on = chosen.any { it.equals(label, ignoreCase = true) }
+                    item(key = "untagged") {
+                        FilterOption(stringResource(R.string.untagged), untagged, chosen.untagged) { onChange(chosen.copy(untagged = it)) }
+                    }
+                    item(key = "multiple") {
+                        FilterOption(stringResource(R.string.multiple_tagged), multiple, chosen.multiple) { onChange(chosen.copy(multiple = it)) }
+                    }
+                    item(key = "divider") { HorizontalDivider(Modifier.padding(vertical = 4.dp)) }
+                    items(labels, key = { "label-$it" }) { label ->
                         val n = remember(label, count) { count(label) }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .toggleable(value = on, role = Role.Checkbox) { tick ->
-                                    onChange(if (tick) chosen + label else chosen.filterNot { it.equals(label, ignoreCase = true) })
-                                }
-                                .padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.size(48.dp))
-                            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(
-                                n.toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                            )
+                        FilterOption(label, n, chosen.labels.any { it.equals(label, ignoreCase = true) }) { tick ->
+                            onChange(chosen.copy(labels = if (tick) chosen.labels + label else chosen.labels.filterNot { it.equals(label, ignoreCase = true) }))
                         }
                     }
                 }
@@ -672,14 +714,36 @@ private fun LabelFilterDialog(labels: List<String>, count: (String) -> Int, chos
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) } },
         dismissButton = {
-            if (chosen.isNotEmpty()) {
+            if (!chosen.isEmpty) {
                 TextButton(onClick = {
-                    onChange(emptyList())
+                    onChange(LabelFilter())
                     onDismiss()
                 }) { Text(stringResource(R.string.clear_filter)) }
             }
         },
     )
+}
+
+/** One choice of the filter: ticked or not, with how many contacts it has. */
+@Composable
+private fun FilterOption(text: String, count: Int, on: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .toggleable(value = on, role = Role.Checkbox, onValueChange = onToggle)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.size(48.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+    }
 }
 
 /**

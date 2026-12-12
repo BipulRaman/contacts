@@ -135,6 +135,32 @@ class HomeFilterTest {
     }
 
     @Test
+    fun `Untagged and Multiple tagged filter the list too, and a chip takes them off`() {
+        runBlocking {
+            app.store.save(Contact(givenName = "Rahul", labels = listOf("Family")))
+            app.store.save(Contact(givenName = "Asha", labels = listOf("Family", "Work")))
+            app.store.save(Contact(givenName = "Neha"))
+        }
+        compose.waitUntil(5_000) { shown("Neha") }
+
+        compose.onNodeWithContentDescription("Filter by label").performClick()
+        tick("Untagged")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(5_000) { !shown("Rahul") }
+        assertTrue(shown("Neha") && !shown("Asha"))
+
+        compose.onNodeWithContentDescription("Filter by label").performClick()
+        tick("Untagged")
+        tick("Multiple tagged")
+        compose.onNodeWithText("Done").performClick()
+        compose.waitUntil(5_000) { shown("Asha") && !shown("Neha") }
+        assertFalse(shown("Rahul"))
+
+        compose.onNodeWithContentDescription("Stop filtering by Multiple tagged").performClick()
+        compose.waitUntil(5_000) { shown("Rahul") && shown("Neha") && shown("Asha") }
+    }
+
+    @Test
     fun `Swipe actions in Settings picks the buttons a swiped contact shows`() {
         compose.onNode(hasText("Settings") and isSelectable()).performClick()
         compose.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("Swipe actions"))

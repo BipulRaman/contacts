@@ -122,6 +122,7 @@
     <string name="action_add_to_label">Add to label</string>
     <string name="cd_remove_from_label">Remove %1$s from %2$s</string>
     <string name="untagged">Untagged</string>
+    <string name="multiple_tagged">Multiple tagged</string>
     <string name="untagged_empty">Everyone has a label</string>
     <string name="swipe_actions">Swipe actions</string>
     <string name="swipe_actions_none">None: swiping a contact shows nothing</string>

@@ -37,10 +37,13 @@ data class ContactsState(
 
     fun withLabel(label: String): List<Contact> = contacts.filter { c -> c.labels.any { it.equals(label, ignoreCase = true) } }
 
+    private val labelKeys: Set<String> by lazy { labels.mapTo(HashSet()) { it.lowercase() } }
+
+    /** How many of the labels [c] is in. */
+    fun labelCount(c: Contact): Int = c.labels.mapTo(HashSet()) { it.lowercase() }.count { it in labelKeys }
+
     /** Contacts in none of the labels. */
-    val untagged: List<Contact> by lazy {
-        contacts.filter { c -> c.labels.none { l -> labels.any { it.equals(l, ignoreCase = true) } } }
-    }
+    val untagged: List<Contact> by lazy { contacts.filter { labelCount(it) == 0 } }
 }
 
 sealed interface PhotoChange {
