@@ -162,7 +162,8 @@ class PhoneMirror(
         store.import(parsed, parsed.flatMap { it.contact.labels }.distinctBy { it.lowercase() }, skipDuplicates = false, country)
         for ((target, members) in into.entries.groupBy({ it.value }, { it.key })) {
             val ids = (listOf(target) + members).mapNotNull { store.current.findByUid(it)?.id }.distinct()
-            if (ids.size >= 2) store.merge(ids, country)
+            // Only the same name (or none) is combined: the one already here keeps how it's written.
+            if (ids.size >= 2) store.merge(ids, country, nameFrom = ids.first())
         }
         syncLocked()
         if (current.failed || !current.access) return@withLock MoveInResult(others.size, published = false, stillThere = others.size)

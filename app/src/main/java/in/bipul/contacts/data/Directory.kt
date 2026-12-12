@@ -145,6 +145,15 @@ object Duplicates {
     fun rank(group: List<Contact>): List<Contact> =
         group.sortedWith(compareByDescending<Contact> { richness(it) }.thenBy { it.created })
 
+    /**
+     * The names a merge of [group] can keep: one contact for each different name, the one [merge] keeps
+     * unless told otherwise first. Contacts without a name (only a number, say) have none to offer.
+     */
+    fun names(group: List<Contact>): List<Contact> =
+        rank(group).filter { it.hasName }.distinctBy { it.fullName.trim().replace(SPACES, " ") }
+
+    private val SPACES = Regex("\\s+")
+
     private fun keys(c: Contact, country: String): Set<String> = buildSet {
         nameKey(c)?.let { add("n:$it") }
         c.phones.forEach { p -> PhoneNumbers.key(p.number, country)?.let { add("p:$it") } }
@@ -158,10 +167,13 @@ object Duplicates {
             c.phones.size + c.emails.size + c.addresses.size + c.websites.size + c.events.size + c.relations.size +
             c.labels.size + (if (c.photo != 0L) 2 else 0) + (if (c.starred) 1 else 0)
 
-    /** One contact holding everything in [group]; where they differ, the first contact's value wins. */
-    fun merge(group: List<Contact>, country: String): Contact {
+    /**
+     * One contact holding everything in [group]; where they differ, the first contact's value wins, but
+     * the name is [name]'s (one of [names], as the user picked it).
+     */
+    fun merge(group: List<Contact>, country: String, name: Contact? = null): Contact {
         val first = group.first()
-        val named = group.firstOrNull { it.hasName } ?: first
+        val named = name ?: group.firstOrNull { it.hasName } ?: first
         val employed = group.firstOrNull { it.company.isNotBlank() || it.jobTitle.isNotBlank() } ?: first
         fun pick(field: (Contact) -> String) = group.map(field).firstOrNull { it.isNotBlank() }.orEmpty()
 

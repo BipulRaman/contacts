@@ -324,6 +324,10 @@
     <string name="merge">Merge</string>
     <string name="dismiss">Dismiss</string>
     <string name="merge_all">Merge all</string>
+    <string name="merge_name_title">Keep which name?</string>
+    <string name="merge_name_text">The merged contact keeps all their numbers and details, under the name you pick.</string>
+    <string name="merge_step">%1$d of %2$d</string>
+    <string name="skip">Skip</string>
     <plurals name="merged">
         <item quantity="one">Merged into one contact</item>
         <item quantity="other">Merged %d groups of contacts</item>

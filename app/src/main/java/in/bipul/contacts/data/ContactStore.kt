@@ -164,12 +164,15 @@ class ContactStore(
         }.size
     }
 
-    /** Merges contacts into the most complete one; the others go to Trash (so it can be undone). */
-    suspend fun merge(ids: Collection<Long>, country: String): Contact? = locked {
+    /**
+     * Merges contacts into the most complete one, under contact [nameFrom]'s name (the most complete
+     * one's without it); the others go to Trash (so it can be undone).
+     */
+    suspend fun merge(ids: Collection<Long>, country: String, nameFrom: Long? = null): Contact? = locked {
         val group = Duplicates.rank(ids.mapNotNull { state.value.find(it) }.filter { !it.inTrash })
         if (group.size < 2) return@locked null
         val t = now()
-        var merged = Duplicates.merge(group, country).cleaned().copy(updated = t)
+        var merged = Duplicates.merge(group, country, group.firstOrNull { it.id == nameFrom && it.hasName }).cleaned().copy(updated = t)
         if (merged.photo == 0L) {
             val donor = group.firstOrNull { it.photo != 0L }
             if (donor != null && photos.copy(donor.uid, merged.uid)) merged = merged.copy(photo = t)

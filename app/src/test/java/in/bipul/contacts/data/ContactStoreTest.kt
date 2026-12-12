@@ -102,6 +102,8 @@ class ContactStoreTest {
         val b = s.save(Contact(givenName = "Rahul", familyName = "Sharma", phones = listOf(Phone("098765 43210"), Phone("080 4000 1234", Labels.WORK)), notes = "Cousin", starred = true))
         val groups = Duplicates.groups(s.current.contacts, "IN")
         assertEquals(1, groups.size)
+        // The same name on both: nothing to ask.
+        assertEquals(1, Duplicates.names(groups.single()).size)
         val merged = s.merge(groups.single().map { it.id }, "IN")!!
         assertEquals(listOf("+91 98765 43210", "080 4000 1234"), merged.phones.map { it.number }.sortedByDescending { it.startsWith("+") })
         assertEquals(1, merged.emails.size)
@@ -111,6 +113,24 @@ class ContactStoreTest {
         assertEquals(listOf(merged.id), s.current.contacts.map { it.id })
         assertEquals(1, s.current.trash.size)
         assertTrue(merged.id == a.id || merged.id == b.id)
+    }
+
+    @Test
+    fun `merging keeps the name picked, with everything else combined`() = runBlocking {
+        val s = store()
+        val office = s.save(Contact(givenName = "Rahul", familyName = "Office", phones = listOf(Phone("+91 98765 43210")), emails = listOf(Email("rahul@acme.in"))))
+        val home = s.save(Contact(givenName = "Rahul", familyName = "Sharma", phones = listOf(Phone("98765 43210"))))
+        s.save(Contact(phones = listOf(Phone("098765 43210")), notes = "No name"))
+        val group = Duplicates.groups(s.current.contacts, "IN").single()
+
+        // A name for each one that has one, the most complete contact's first (kept unless another is picked).
+        assertEquals(listOf(office.id, home.id), Duplicates.names(group).map { it.id })
+        val merged = s.merge(group.map { it.id }, "IN", nameFrom = home.id)!!
+
+        assertEquals("Rahul Sharma", merged.fullName)
+        assertEquals(listOf("rahul@acme.in"), merged.emails.map { it.address })
+        assertEquals("No name", merged.notes)
+        assertEquals(listOf(merged.id), s.current.contacts.map { it.id })
     }
 
     @Test

@@ -54,7 +54,7 @@ Open contacts are ordinary contacts to the rest of the phone, with their name, n
 - **Country codes**, as in Google Contacts: each phone number has its country's flag and code beside it (the country from Settings, by default the SIM's, else India). Tap it to pick another country, or type or paste a number with its own "+code" and the country switches to match. Every number is saved with its code ("+91 98765 43210"), except short codes such as 121 or \*123#, which only dial as they are.
 - **Select** contacts (long-press) to hide or unhide, delete, share, star, add to a label, export or merge them.
 - **Labels:** create, rename, delete; add contacts to one, long-press one in it to take it out; share or export a whole label.
-- **Merge & fix** finds contacts sharing a full name, a number or an email, and merges each group into its richest contact (or dismisses it).
+- **Merge & fix** finds contacts sharing a full name, a number or an email, and merges each group into its richest contact (or dismisses it). Whenever the contacts being merged have different names (here, from a selection, or **Merge all**, one group after another, with **Skip**), it asks **which name to keep**; everything else is combined, and the extra copies go to Trash. Moving phone contacts in only combines people with the same name, keeping how it's written here.
 - **Trash** keeps deleted contacts for 30 days. Deleting also offers Undo.
 - **Automatic backup** (Organise or Settings → Backup): pick or create a file once (in Google Drive, OneDrive or on the phone) and every contact, with photos, labels and Trash, is saved to it a few seconds after any change, and checked again when you open the app. Drive or OneDrive upload it as their own settings allow; the app itself has no internet access. The Backup screen shows the file, where it is and the last backup (or what needs you), with **Back up now**, **Use another file** and **Turn off**.
   - **New phone or reinstall:** tap **Restore from a backup** on the empty contacts screen (or **Use an existing backup file** in Backup) and pick the file. With no contacts on the phone yet, they come back as the file has them, and backups carry on to that file.
@@ -90,7 +90,7 @@ The format is detected from the file's contents, not its name, and any text enco
 - **Kotlin** on the Android SDK with **Jetpack Compose + Material 3** (Google Contacts' own design system); besides Compose only `activity-compose`, `core-ktx` and `exifinterface`: no network, database or image libraries (SQLite and the CSV, vCard, LDIF, XLSX and JSON code are the app's own)
 - **minSdk 26** (Android 8.0), **targetSdk 37** (Android 17), edge-to-edge, predictive back
 - Android Gradle Plugin 9.4 (built-in Kotlin), Gradle 9.8 wrapper, JDK 17+
-- Tests: JUnit + Robolectric (formats, storage, phone numbers, permissions, automatic backup and two-phone sync, publishing and moving in contacts through a fake contacts provider, and Compose UI tests of the one-tap buttons, blocking, the All/Open/Hidden lists and Hidden switch, searching contacts and calls, the Calls tab and the Backup screen)
+- Tests: JUnit + Robolectric (formats, storage, phone numbers, permissions, automatic backup and two-phone sync, publishing and moving in contacts through a fake contacts provider, and Compose UI tests of the one-tap buttons, blocking, the All/Open/Hidden lists and Hidden switch, searching contacts and calls, picking the name when merging, the Calls tab and the Backup screen)
 
 ---
 

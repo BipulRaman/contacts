@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,6 +65,7 @@ import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.InfoCard
+import `in`.bipul.contacts.ui.components.MergeNameDialog
 import `in`.bipul.contacts.ui.components.TextInputDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -322,15 +324,43 @@ fun MergeScreen(state: ContactsState, prefs: Preferences) {
         value = withContext(Dispatchers.Default) { Duplicates.groups(state.contacts, app.country(), prefs.dismissedDuplicates) }
     }
     val found = groups.orEmpty()
+    // Merge all: the groups to merge, and those of them whose names differ, asked about one after another.
+    var merging by remember { mutableStateOf<List<List<Contact>>>(emptyList()) }
+    var asking by remember { mutableStateOf<List<List<Contact>>>(emptyList()) }
+    var askingTotal by remember { mutableIntStateOf(0) }
+    var chosen by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+
+    fun mergeAll(all: List<List<Contact>>, names: Map<String, Long>) {
+        if (all.isEmpty()) return
+        app.launch {
+            all.forEach { g -> app.store.merge(g.map { it.id }, app.country(), names[Duplicates.key(g)]) }
+            app.say(app.app.resources.getQuantityString(R.plurals.merged, all.size, all.size))
+        }
+    }
+
+    fun next(group: List<Contact>, name: Long?) {
+        if (name == null) merging = merging - setOf(group) else chosen = chosen + (Duplicates.key(group) to name)
+        asking = asking.drop(1)
+        if (asking.isEmpty()) {
+            mergeAll(merging, chosen)
+            merging = emptyList()
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(app.snackbar) },
         topBar = {
             BackBar(stringResource(R.string.merge_and_fix)) {
                 if (found.size > 1) {
                     TextButton(onClick = {
-                        app.launch {
-                            found.forEach { g -> app.store.merge(g.map { it.id }, app.country()) }
-                            app.say(app.app.resources.getQuantityString(R.plurals.merged, found.size, found.size))
+                        val differing = found.filter { Duplicates.names(it).size >= 2 }
+                        if (differing.isEmpty()) {
+                            mergeAll(found, emptyMap())
+                        } else {
+                            merging = found
+                            chosen = emptyMap()
+                            asking = differing
+                            askingTotal = differing.size
                         }
                     }) { Text(stringResource(R.string.merge_all)) }
                 }
@@ -345,12 +375,33 @@ fun MergeScreen(state: ContactsState, prefs: Preferences) {
             items(found, key = { Duplicates.key(it) }) { group -> DuplicateCard(group, prefs) }
         }
     }
+    asking.firstOrNull()?.let { group ->
+        MergeNameDialog(
+            Duplicates.names(group),
+            prefs.lastNameFirst,
+            step = stringResource(R.string.merge_step, askingTotal - asking.size + 1, askingTotal),
+            onMerge = { next(group, it.id) },
+            onSkip = { next(group, null) },
+            onDismiss = {
+                asking = emptyList()
+                merging = emptyList()
+            },
+        )
+    }
 }
 
 @Composable
 private fun DuplicateCard(group: List<Contact>, prefs: Preferences) {
     val app = LocalAppState.current
     val country = remember(prefs.country) { app.country() }
+    val names = remember(group) { Duplicates.names(group) }
+    var naming by remember { mutableStateOf(false) }
+    fun merge(nameFrom: Long?) {
+        app.launch {
+            app.store.merge(group.map { it.id }, app.country(), nameFrom)
+            app.say(app.app.resources.getQuantityString(R.plurals.merged, 1, 1))
+        }
+    }
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(24.dp),
@@ -366,13 +417,19 @@ private fun DuplicateCard(group: List<Contact>, prefs: Preferences) {
                 OutlinedButton(onClick = {
                     app.settings.update { it.copy(dismissedDuplicates = it.dismissedDuplicates + Duplicates.key(group)) }
                 }) { Text(stringResource(R.string.dismiss)) }
-                FilledTonalButton(onClick = {
-                    app.launch {
-                        app.store.merge(group.map { it.id }, app.country())
-                        app.say(app.app.resources.getQuantityString(R.plurals.merged, 1, 1))
-                    }
-                }) { Text(stringResource(R.string.merge)) }
+                FilledTonalButton(onClick = { if (names.size >= 2) naming = true else merge(null) }) { Text(stringResource(R.string.merge)) }
             }
         }
+    }
+    if (naming) {
+        MergeNameDialog(
+            names,
+            prefs.lastNameFirst,
+            onMerge = {
+                naming = false
+                merge(it.id)
+            },
+            onDismiss = { naming = false },
+        )
     }
 }

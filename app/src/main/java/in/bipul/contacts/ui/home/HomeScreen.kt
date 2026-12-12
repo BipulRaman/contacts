@@ -98,15 +98,18 @@ import `in`.bipul.contacts.actions.PhoneNumbers
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactsState
 import `in`.bipul.contacts.data.Directory
+import `in`.bipul.contacts.data.Duplicates
 import `in`.bipul.contacts.data.Entry
 import `in`.bipul.contacts.data.Preferences
 import `in`.bipul.contacts.data.Query
+import `in`.bipul.contacts.ui.AppState
 import `in`.bipul.contacts.ui.LocalAppState
 import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.calls.CallsTab
 import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
+import `in`.bipul.contacts.ui.components.MergeNameDialog
 import `in`.bipul.contacts.ui.screens.BackupAlert
 import `in`.bipul.contacts.ui.screens.SettingsTab
 import `in`.bipul.contacts.ui.screens.rememberRestore
@@ -277,7 +280,7 @@ private fun ContactsTab(
         if (selection.isEmpty()) {
             SearchPill(search, filtered = filter.size, onFilter = { filtering = true })
         } else {
-            SelectionBar(state, selection, all = visible.map { it.contact.id })
+            SelectionBar(state, selection, all = visible.map { it.contact.id }, prefs.lastNameFirst)
         }
         ViewTabs(
             view,
@@ -669,10 +672,12 @@ private fun LabelFilterDialog(labels: List<String>, count: (String) -> Int, chos
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long>, all: List<Long>) {
+private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long>, all: List<Long>, lastNameFirst: Boolean) {
     val app = LocalAppState.current
     var menu by remember { mutableStateOf(false) }
     var labelPicker by remember { mutableStateOf(false) }
+    // Merging contacts with different names: which name to keep, asked first.
+    var naming by remember { mutableStateOf<List<Contact>?>(null) }
     val ids = selection.toList()
     val chosen = remember(state.contacts, ids) { state.contacts.filter { it.id in selection } }
     val count = selection.size
@@ -755,14 +760,8 @@ private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long
                             leadingIcon = { Glyph(R.drawable.ic_merge, null) },
                             onClick = {
                                 menu = false
-                                val merging = selection.toList()
-                                selection.clear()
-                                app.launch {
-                                    app.store.merge(merging, app.country())?.let { merged ->
-                                        app.say(app.app.resources.getQuantityString(R.plurals.merged, 1, 1))
-                                        app.nav.push(Screen.Details(merged.id))
-                                    }
-                                }
+                                val names = Duplicates.names(chosen)
+                                if (names.size >= 2) naming = names else merge(app, selection, nameFrom = null)
                             },
                         )
                     }
@@ -770,6 +769,17 @@ private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long
             }
         },
     )
+    naming?.let { names ->
+        MergeNameDialog(
+            names,
+            lastNameFirst,
+            onMerge = { name ->
+                naming = null
+                merge(app, selection, name.id)
+            },
+            onDismiss = { naming = null },
+        )
+    }
     if (labelPicker) {
         LabelPickerDialog(state.labels, onDismiss = { labelPicker = false }) { label ->
             val labelled = selection.toList()
@@ -778,6 +788,18 @@ private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long
                 app.store.setLabel(labelled, label, member = true)
                 app.say(app.app.getString(R.string.added_to_label, label))
             }
+        }
+    }
+}
+
+/** Merges the selected contacts, under contact [nameFrom]'s name, and opens the result. */
+private fun merge(app: AppState, selection: SnapshotStateList<Long>, nameFrom: Long?) {
+    val merging = selection.toList()
+    selection.clear()
+    app.launch {
+        app.store.merge(merging, app.country(), nameFrom)?.let { merged ->
+            app.say(app.app.resources.getQuantityString(R.plurals.merged, 1, 1))
+            app.nav.push(Screen.Details(merged.id))
         }
     }
 }
