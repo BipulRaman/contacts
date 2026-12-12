@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -19,6 +20,7 @@ import androidx.core.view.WindowInsetsCompat
 import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.MainActivity
 import `in`.bipul.contacts.data.Contact
+import `in`.bipul.contacts.data.SwipeAction
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +132,18 @@ class HomeFilterTest {
             val list = compose.onAllNodes(hasScrollAction())[0].fetchSemanticsNode()
             assertEquals(96f, list.boundsInRoot.top, 0.5f)
         }
+    }
+
+    @Test
+    fun `Swipe actions in Settings picks the buttons a swiped contact shows`() {
+        compose.onNode(hasText("Settings") and isSelectable()).performClick()
+        compose.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("Swipe actions"))
+        compose.onNodeWithText("Swipe actions").performClick()
+        tick("Call")
+        tick("Message")
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(setOf(SwipeAction.MESSAGE, SwipeAction.WHATSAPP), app.settings.current.swipeActions)
+        compose.waitUntil(5_000) { shown("Message, WhatsApp") }
     }
 
     @Test

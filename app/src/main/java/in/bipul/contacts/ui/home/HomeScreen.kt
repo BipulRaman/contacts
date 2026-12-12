@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +111,9 @@ import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.MergeNameDialog
+import `in`.bipul.contacts.ui.components.SwipeRow
+import `in`.bipul.contacts.ui.components.rememberSwipeRows
+import `in`.bipul.contacts.ui.components.swipeActions
 import `in`.bipul.contacts.ui.screens.BackupAlert
 import `in`.bipul.contacts.ui.screens.SettingsTab
 import `in`.bipul.contacts.ui.screens.rememberRestore
@@ -271,6 +275,9 @@ private fun ContactsTab(
     LaunchedEffect(banner) {
         if (banner != null && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
     }
+    // A row swiped open closes as the list scrolls.
+    val rows = rememberSwipeRows()
+    LaunchedEffect(listState) { snapshotFlow { listState.isScrollInProgress }.collect { if (it) rows.open = null } }
 
     fun toggle(id: Long) {
         if (id in selection) selection.remove(id) else selection.add(id)
@@ -337,16 +344,25 @@ private fun ContactsTab(
                     item(key = keyPrefix + entry.contact.id, contentType = "contact") {
                         val c = entry.contact
                         val subtitle = remember(c, country) { subtitle(c, country) }
-                        ContactRow(
-                            contact = c,
-                            name = entry.name,
-                            subtitle = subtitle,
-                            actions = if (selection.isEmpty()) app.actions else null,
-                            selected = c.id in selection,
-                            hidden = view == ContactsView.ALL && c.hidden,
-                            onClick = { if (selection.isEmpty()) app.open(c) else toggle(c.id) },
-                            onLongClick = { toggle(c.id) },
-                        )
+                        SwipeRow(
+                            key = keyPrefix + c.id,
+                            rows = rows,
+                            actions = if (selection.isEmpty()) swipeActions(c, entry.name, prefs.swipeActions) else emptyList(),
+                        ) {
+                            ContactRow(
+                                contact = c,
+                                name = entry.name,
+                                subtitle = subtitle,
+                                selected = c.id in selection,
+                                hidden = view == ContactsView.ALL && c.hidden,
+                                // With a row swiped open, a tap only closes it.
+                                onClick = { if (!rows.close()) if (selection.isEmpty()) app.open(c) else toggle(c.id) },
+                                onLongClick = {
+                                    rows.close()
+                                    toggle(c.id)
+                                },
+                            )
+                        }
                     }
                 }
                 if (favourites.isNotEmpty()) {

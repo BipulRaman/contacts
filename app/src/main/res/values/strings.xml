@@ -120,7 +120,12 @@
     <string name="action_delete">Delete</string>
     <string name="action_export">Export</string>
     <string name="action_add_to_label">Add to label</string>
-    <string name="action_remove_from_label">Remove from label</string>
+    <string name="cd_remove_from_label">Remove %1$s from %2$s</string>
+    <string name="untagged">Untagged</string>
+    <string name="untagged_empty">Everyone has a label</string>
+    <string name="swipe_actions">Swipe actions</string>
+    <string name="swipe_actions_none">None: swiping a contact shows nothing</string>
+    <string name="swipe_actions_hint">Swipe a contact to the left to show these buttons; the list keeps names whole. On a label\'s page, Remove from label is always there too.</string>
     <string name="action_merge">Merge</string>
     <string name="action_add_favourite">Add to favourites</string>
     <string name="action_remove_favourite">Remove from favourites</string>

@@ -11,6 +11,9 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Which app the WhatsApp button opens when both WhatsApp and WhatsApp Business are installed. */
 enum class WhatsAppApp { AUTO, WHATSAPP, BUSINESS }
 
+/** The buttons a contact shows when swiped in a list, in this order. */
+enum class SwipeAction { CALL, MESSAGE, WHATSAPP }
+
 data class Preferences(
     val sortByLastName: Boolean = false,
     val lastNameFirst: Boolean = false,
@@ -23,6 +26,8 @@ data class Preferences(
     /** One-tap Call places the call itself; off, it opens the dialer with the number filled in. */
     val directCall: Boolean = true,
     val whatsApp: WhatsAppApp = WhatsAppApp.AUTO,
+    /** What swiping a contact in a list shows (the rows themselves keep the whole name). */
+    val swipeActions: Set<SwipeAction> = setOf(SwipeAction.CALL, SwipeAction.WHATSAPP),
     val callerId: Boolean = false,
     /** Merge suggestions the user dismissed (sorted uids joined by '|'). */
     val dismissedDuplicates: Set<String> = emptySet(),
@@ -57,6 +62,9 @@ class Settings(private val prefs: SharedPreferences) {
         country = prefs.getString(COUNTRY, null).orEmpty(),
         directCall = prefs.getBoolean(DIRECT_CALL, true),
         whatsApp = enumOr(prefs.getString(WHATSAPP, null), WhatsAppApp.AUTO),
+        swipeActions = prefs.getStringSet(SWIPE_ACTIONS, null)
+            ?.mapNotNullTo(HashSet()) { name -> SwipeAction.entries.firstOrNull { it.name == name } }
+            ?: Preferences().swipeActions,
         callerId = prefs.getBoolean(CALLER_ID, false),
         dismissedDuplicates = prefs.getStringSet(DISMISSED, null).orEmpty().toSet(),
         accessBannerDismissed = prefs.getBoolean(ACCESS_BANNER_DISMISSED, false),
@@ -73,6 +81,7 @@ class Settings(private val prefs: SharedPreferences) {
             putString(COUNTRY, p.country)
             putBoolean(DIRECT_CALL, p.directCall)
             putString(WHATSAPP, p.whatsApp.name)
+            putStringSet(SWIPE_ACTIONS, p.swipeActions.mapTo(HashSet()) { it.name })
             putBoolean(CALLER_ID, p.callerId)
             putStringSet(DISMISSED, p.dismissedDuplicates)
             putBoolean(ACCESS_BANNER_DISMISSED, p.accessBannerDismissed)
@@ -92,6 +101,7 @@ class Settings(private val prefs: SharedPreferences) {
         const val COUNTRY = "country"
         const val DIRECT_CALL = "direct_call"
         const val WHATSAPP = "whatsapp"
+        const val SWIPE_ACTIONS = "swipe_actions"
         const val CALLER_ID = "caller_id"
         const val DISMISSED = "dismissed_duplicates"
         const val ACCESS_BANNER_DISMISSED = "access_banner_dismissed"

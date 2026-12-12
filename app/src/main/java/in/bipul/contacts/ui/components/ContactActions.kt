@@ -80,6 +80,11 @@ class ContactActions internal constructor(
         contact.whatsAppPhone?.let { whatsApp(it.number) }
     }
 
+    /** Texts the number WhatsApp would open: the default one, else the first mobile. */
+    fun message(contact: Contact) {
+        contact.whatsAppPhone?.let { message(it.number) }
+    }
+
     fun call(number: String) {
         if (settings.current.directCall && !canCall()) askCallPermission(number) else place(number)
     }

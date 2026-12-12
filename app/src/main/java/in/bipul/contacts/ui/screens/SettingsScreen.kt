@@ -46,6 +46,7 @@ import `in`.bipul.contacts.R
 import `in`.bipul.contacts.actions.PhoneNumbers
 import `in`.bipul.contacts.callerid.CallerId
 import `in`.bipul.contacts.data.Preferences
+import `in`.bipul.contacts.data.SwipeAction
 import `in`.bipul.contacts.data.ThemeMode
 import `in`.bipul.contacts.data.WhatsAppApp
 import `in`.bipul.contacts.ui.LocalAppState
@@ -53,6 +54,7 @@ import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.components.ChoiceDialog
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.InfoCard
+import `in`.bipul.contacts.ui.components.MultiChoiceDialog
 import `in`.bipul.contacts.ui.components.SectionHeader
 import `in`.bipul.contacts.ui.components.TabTitle
 import java.util.Locale
@@ -142,6 +144,12 @@ fun SettingsTab(prefs: Preferences, padding: PaddingValues) {
             }
             Setting(R.drawable.ic_whatsapp, stringResource(R.string.whatsapp_opens), stringResource(value)) { dialog = "whatsapp" }
         }
+        item {
+            val names = swipeChoices().filter { it.first in prefs.swipeActions }.joinToString(", ") { it.second }
+            Setting(R.drawable.ic_swipe, stringResource(R.string.swipe_actions), names.ifEmpty { stringResource(R.string.swipe_actions_none) }) {
+                dialog = "swipe"
+            }
+        }
 
         item { SectionHeader(stringResource(R.string.caller_id)) }
         item {
@@ -225,9 +233,24 @@ fun SettingsTab(prefs: Preferences, padding: PaddingValues) {
             ),
             prefs.whatsApp, { v -> app.settings.update { it.copy(whatsApp = v) } },
         ) { dialog = null }
+        "swipe" -> MultiChoiceDialog(
+            stringResource(R.string.swipe_actions),
+            stringResource(R.string.swipe_actions_hint),
+            swipeChoices(),
+            prefs.swipeActions,
+            onToggle = { action, on -> app.settings.update { it.copy(swipeActions = if (on) it.swipeActions + action else it.swipeActions - action) } },
+        ) { dialog = null }
         "country" -> CountryDialog(prefs.country, onPick = { code -> app.settings.update { it.copy(country = code) } }) { dialog = null }
     }
 }
+
+/** The buttons a swiped contact can show, in the order they show. */
+@Composable
+private fun swipeChoices(): List<Pair<SwipeAction, String>> = listOf(
+    SwipeAction.CALL to stringResource(R.string.call),
+    SwipeAction.MESSAGE to stringResource(R.string.message),
+    SwipeAction.WHATSAPP to stringResource(R.string.whatsapp),
+)
 
 @Composable
 private fun Setting(icon: Int, title: String, value: String?, onClick: (() -> Unit)?) {

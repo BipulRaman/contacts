@@ -26,12 +26,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.bipul.contacts.R
 import `in`.bipul.contacts.data.Contact
-import `in`.bipul.contacts.ui.theme.Depth
 
 /**
- * A contact in a list: avatar, name and the number one-tap Call dials, then the one-tap Call and
- * WhatsApp buttons (long-press either to pick another number). [actions] null hides the buttons;
- * [hidden] badges the avatar, in lists of open and hidden contacts together.
+ * A contact in a list: avatar, then the name and the number one-tap Call dials, across the whole row
+ * (its Call and WhatsApp buttons show when it's swiped: see [SwipeRow]). [hidden] badges the avatar,
+ * in lists of open and hidden contacts together.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -39,7 +38,6 @@ fun ContactRow(
     contact: Contact,
     name: String,
     subtitle: String?,
-    actions: ContactActions?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
@@ -84,24 +82,6 @@ fun ContactRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        if (actions != null && contact.phones.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
-            QuickButton(
-                R.drawable.ic_call,
-                stringResource(R.string.cd_call, name),
-                Depth.Call,
-                onClick = { actions.call(contact) },
-                onLongClick = { actions.pick(contact, PhoneAction.CALL) },
-            )
-            Spacer(Modifier.width(8.dp))
-            QuickButton(
-                R.drawable.ic_whatsapp,
-                stringResource(R.string.cd_whatsapp, name),
-                Depth.WhatsApp,
-                onClick = { actions.whatsApp(contact) },
-                onLongClick = { actions.pick(contact, PhoneAction.WHATSAPP) },
-            )
         }
         trailing()
     }

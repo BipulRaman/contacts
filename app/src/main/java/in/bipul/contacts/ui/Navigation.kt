@@ -48,6 +48,11 @@ sealed interface Screen {
         override val key get() = "label/$name"
     }
 
+    /** The contacts in no label. */
+    data object Untagged : Screen {
+        override val key = "untagged"
+    }
+
     data object Trash : Screen {
         override val key = "trash"
     }

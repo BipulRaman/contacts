@@ -76,6 +76,13 @@ internal fun OrganiseTab(state: ContactsState, prefs: Preferences, padding: Padd
             val count = remember(state.contacts, label) { state.withLabel(label).size }
             OrganiseItem(R.drawable.ic_label, label, trailing = count.toString()) { app.nav.push(Screen.Label(label)) }
         }
+        if (state.labels.isNotEmpty()) {
+            item(key = "untagged") {
+                OrganiseItem(R.drawable.ic_label_off, stringResource(R.string.untagged), trailing = state.untagged.size.toString()) {
+                    app.nav.push(Screen.Untagged)
+                }
+            }
+        }
         item { OrganiseItem(R.drawable.ic_new_label, stringResource(R.string.create_label)) { creating = true } }
         item { HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp)) }
         item {

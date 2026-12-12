@@ -41,6 +41,7 @@ import `in`.bipul.contacts.ui.screens.LabelScreen
 import `in`.bipul.contacts.ui.screens.MergeScreen
 import `in`.bipul.contacts.ui.screens.SyncReviewScreen
 import `in`.bipul.contacts.ui.screens.TrashScreen
+import `in`.bipul.contacts.ui.screens.UntaggedScreen
 import `in`.bipul.contacts.ui.theme.ContactsTheme
 import `in`.bipul.contacts.ui.theme.LocalDarkTheme
 import `in`.bipul.contacts.ui.transfer.TransferDialogs
@@ -143,6 +144,7 @@ private fun ScreenContent(screen: Screen, state: ContactsState, prefs: Preferenc
         is Screen.Details -> DetailsScreen(state.find(screen.id), prefs)
         is Screen.Edit -> EditScreen(screen, state)
         is Screen.Label -> LabelScreen(screen.name, state, prefs)
+        Screen.Untagged -> UntaggedScreen(state, prefs)
         Screen.Trash -> TrashScreen(state, prefs)
         Screen.Merge -> MergeScreen(state, prefs)
         Screen.Backup -> BackupScreen()

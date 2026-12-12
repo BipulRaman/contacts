@@ -36,6 +36,11 @@ data class ContactsState(
     fun findByUid(uid: String): Contact? = all.firstOrNull { it.uid == uid }
 
     fun withLabel(label: String): List<Contact> = contacts.filter { c -> c.labels.any { it.equals(label, ignoreCase = true) } }
+
+    /** Contacts in none of the labels. */
+    val untagged: List<Contact> by lazy {
+        contacts.filter { c -> c.labels.none { l -> labels.any { it.equals(l, ignoreCase = true) } } }
+    }
 }
 
 sealed interface PhotoChange {

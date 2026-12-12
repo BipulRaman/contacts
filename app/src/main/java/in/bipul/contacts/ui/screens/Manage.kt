@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +43,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +57,7 @@ import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactsState
 import `in`.bipul.contacts.data.Directory
 import `in`.bipul.contacts.data.Duplicates
+import `in`.bipul.contacts.data.Entry
 import `in`.bipul.contacts.data.Preferences
 import `in`.bipul.contacts.data.Query
 import `in`.bipul.contacts.ui.LocalAppState
@@ -66,6 +69,10 @@ import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.InfoCard
 import `in`.bipul.contacts.ui.components.MergeNameDialog
+import `in`.bipul.contacts.ui.components.SwipeRow
+import `in`.bipul.contacts.ui.components.rememberSwipeRows
+import `in`.bipul.contacts.ui.components.removeFromLabelAction
+import `in`.bipul.contacts.ui.components.swipeActions
 import `in`.bipul.contacts.ui.components.TextInputDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -90,7 +97,6 @@ fun LabelScreen(name: String, state: ContactsState, prefs: Preferences) {
         return
     }
     val members = remember(state.contacts, name, prefs) { Directory.build(state.withLabel(name), prefs) }
-    val country = remember(prefs.country) { app.country() }
     var menu by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
@@ -133,25 +139,7 @@ fun LabelScreen(name: String, state: ContactsState, prefs: Preferences) {
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
-                items(members, key = { it.contact.id }) { e ->
-                    val c = e.contact
-                    ContactRow(
-                        c, e.name, c.callPhone?.let { PhoneNumbers.format(it.number, country) }, app.actions,
-                        onClick = { app.nav.push(Screen.Details(c.id)) },
-                        onLongClickLabel = stringResource(R.string.action_remove_from_label),
-                        onLongClick = {
-                            // Long-press takes the contact out of the label (with Undo).
-                            app.launch {
-                                app.store.setLabel(listOf(c.id), name, member = false)
-                                app.undoable(app.app.getString(R.string.removed_from_label, name), app.app.getString(R.string.undo)) {
-                                    app.store.setLabel(listOf(c.id), name, member = true)
-                                }
-                            }
-                        },
-                    )
-                }
-            }
+            MemberList(members, prefs, padding, label = name)
         }
     }
     if (renaming) {
@@ -191,6 +179,55 @@ fun LabelScreen(name: String, state: ContactsState, prefs: Preferences) {
             app.launch {
                 app.store.setLabel(ids, name, member = true)
                 app.say(app.app.getString(R.string.added_to_label, name))
+            }
+        }
+    }
+}
+
+/** The contacts in no label: everyone the Labels list leaves out. */
+@Composable
+fun UntaggedScreen(state: ContactsState, prefs: Preferences) {
+    val app = LocalAppState.current
+    val members = remember(state.contacts, state.labels, prefs) { Directory.build(state.untagged, prefs) }
+    Scaffold(
+        snackbarHost = { SnackbarHost(app.snackbar) },
+        topBar = { BackBar(stringResource(R.string.untagged)) },
+    ) { padding ->
+        if (members.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                EmptyState(stringResource(R.string.untagged_empty), "", art = false)
+            }
+        } else {
+            MemberList(members, prefs, padding, label = null)
+        }
+    }
+}
+
+/**
+ * Contacts on a label's page or Untagged: a tap opens one; a swipe shows its buttons, and on a label's
+ * page (given [label]) Remove from label, with Undo.
+ */
+@Composable
+private fun MemberList(members: List<Entry>, prefs: Preferences, padding: PaddingValues, label: String?) {
+    val app = LocalAppState.current
+    val country = remember(prefs.country) { app.country() }
+    val rows = rememberSwipeRows()
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) { snapshotFlow { listState.isScrollInProgress }.collect { if (it) rows.open = null } }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+    ) {
+        items(members, key = { it.contact.id }) { e ->
+            val c = e.contact
+            val actions = swipeActions(c, e.name, prefs.swipeActions)
+            SwipeRow(c.id, rows, if (label != null) actions + removeFromLabelAction(c, e.name, label) else actions) {
+                ContactRow(
+                    c, e.name, c.callPhone?.let { PhoneNumbers.format(it.number, country) },
+                    // With a row swiped open, a tap only closes it.
+                    onClick = { if (!rows.close()) app.nav.push(Screen.Details(c.id)) },
+                )
             }
         }
     }
@@ -269,7 +306,7 @@ fun TrashScreen(state: ContactsState, prefs: Preferences) {
             items(state.trash, key = { it.id }) { c ->
                 val days = app.store.trashDaysLeft(c)
                 ContactRow(
-                    c, c.displayName(prefs.lastNameFirst), pluralStringResource(R.plurals.days_left, days, days), actions = null,
+                    c, c.displayName(prefs.lastNameFirst), pluralStringResource(R.plurals.days_left, days, days),
                     onClick = { chosen = c },
                 )
             }
@@ -411,7 +448,7 @@ private fun DuplicateCard(group: List<Contact>, prefs: Preferences) {
         Column(Modifier.padding(vertical = 8.dp)) {
             for (c in group) {
                 val details = (c.phones.map { PhoneNumbers.format(it.number, country) } + c.emails.map { it.address }).joinToString(" · ")
-                ContactRow(c, c.displayName(prefs.lastNameFirst), details, actions = null, onClick = { app.nav.push(Screen.Details(c.id)) })
+                ContactRow(c, c.displayName(prefs.lastNameFirst), details, onClick = { app.nav.push(Screen.Details(c.id)) })
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 OutlinedButton(onClick = {
