@@ -5,8 +5,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -22,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.bipul.contacts.R
 import `in`.bipul.contacts.data.Contact
@@ -50,6 +53,35 @@ fun rememberPhoto(contact: Contact, size: Dp): State<ImageBitmap?> {
     val key = "${contact.uid}:${contact.photo}:$px"
     return produceState(if (contact.photo == 0L) null else cache.cached(key), key) {
         value = if (contact.photo == 0L) null else cache.load(key, contact.uid, px)
+    }
+}
+
+/**
+ * The avatar with a small eye-off badge when [hidden]: in lists of open and hidden contacts together
+ * (All, Calls), the hidden ones stand out.
+ */
+@Composable
+fun BadgedAvatar(contact: Contact, name: String, size: Dp, hidden: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        Avatar(contact, name, size)
+        if (hidden) HiddenBadge(Modifier.align(Alignment.BottomEnd), size * 0.42f)
+    }
+}
+
+/** The mark of a hidden contact: an eye-off glyph on an indigo disc, ringed in the background colour. */
+@Composable
+fun HiddenBadge(modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(size / 12)
+            .clip(CircleShape)
+            .background(Depth.gradient(Depth.Hidden)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(R.drawable.ic_visibility_off, null, Modifier.size(size * 0.58f), tint = Color.White)
     }
 }
 

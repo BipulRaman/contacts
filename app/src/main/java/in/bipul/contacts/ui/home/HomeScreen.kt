@@ -1,6 +1,13 @@
 package `in`.bipul.contacts.ui.home
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +27,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +37,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -38,23 +48,26 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,12 +77,15 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.bipul.contacts.R
@@ -82,6 +98,7 @@ import `in`.bipul.contacts.data.Preferences
 import `in`.bipul.contacts.data.Query
 import `in`.bipul.contacts.ui.LocalAppState
 import `in`.bipul.contacts.ui.Screen
+import `in`.bipul.contacts.ui.calls.CallsTab
 import `in`.bipul.contacts.ui.components.ContactRow
 import `in`.bipul.contacts.ui.components.EmptyState
 import `in`.bipul.contacts.ui.components.Glyph
@@ -90,35 +107,47 @@ import `in`.bipul.contacts.ui.screens.SettingsTab
 import `in`.bipul.contacts.ui.screens.rememberRestore
 import `in`.bipul.contacts.ui.theme.Depth
 
-private enum class Tab(val title: Int, val icon: Int) {
+private enum class Tab(@StringRes val title: Int, @DrawableRes val icon: Int) {
+    CALLS(R.string.tab_calls, R.drawable.ic_call),
     CONTACTS(R.string.tab_contacts, R.drawable.ic_person),
-    HIGHLIGHTS(R.string.tab_highlights, R.drawable.ic_sparkle),
     ORGANISE(R.string.tab_organise, R.drawable.ic_tune),
     SETTINGS(R.string.settings, R.drawable.ic_settings),
+}
+
+/** Which contacts the Contacts tab lists: everyone, the phone's own (open to other apps), or the hidden ones. */
+enum class ContactsView(@StringRes val title: Int, @DrawableRes val icon: Int) {
+    ALL(R.string.view_all, R.drawable.ic_people),
+    OPEN(R.string.view_open, R.drawable.ic_visibility),
+    HIDDEN(R.string.view_hidden, R.drawable.ic_visibility_off),
 }
 
 /** Whether [c] is in any of [labels]; with none, everyone is. */
 private fun inAnyLabel(c: Contact, labels: List<String>): Boolean =
     labels.isEmpty() || c.labels.any { l -> labels.any { it.equals(l, ignoreCase = true) } }
 
+/** The app's page in Android's Settings, where permissions Android stopped asking for can be allowed. */
+internal fun appSettings(packageName: String): Intent =
+    Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+
 @Composable
 fun HomeScreen(state: ContactsState, prefs: Preferences) {
     val app = LocalAppState.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(Tab.CONTACTS) }
+    var view by rememberSaveable { mutableStateOf(ContactsView.ALL) }
     val selection = remember { mutableStateListOf<Long>() }
     // The labels the Contacts list is filtered to (contacts in any of them); a label deleted since drops out.
     var chosenLabels by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val filter = remember(chosenLabels, state.labels) { state.labels.filter { l -> chosenLabels.any { it.equals(l, ignoreCase = true) } } }
-    BackHandler(enabled = tab != 0 && selection.isEmpty()) { tab = 0 }
+    BackHandler(enabled = tab != Tab.CONTACTS && selection.isEmpty()) { tab = Tab.CONTACTS }
     Scaffold(
         snackbarHost = { SnackbarHost(app.snackbar) },
         bottomBar = {
             if (selection.isEmpty()) {
                 NavigationBar {
-                    Tab.entries.forEachIndexed { i, t ->
+                    Tab.entries.forEach { t ->
                         NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
+                            selected = tab == t,
+                            onClick = { tab = t },
                             icon = { Glyph(t.icon, null) },
                             label = { Text(stringResource(t.title)) },
                         )
@@ -127,27 +156,37 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
             }
         },
         floatingActionButton = {
-            if (tab == 0 && selection.isEmpty() && state.contacts.isNotEmpty()) {
-                // Filtered to one label, a new contact goes in it (as in Google Contacts).
-                FloatingActionButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.singleOrNull())) }) {
+            if (tab == Tab.CALLS) {
+                FloatingActionButton(onClick = { app.actions.open(Intent(Intent.ACTION_DIAL)) }) {
+                    Glyph(R.drawable.ic_dialpad, stringResource(R.string.keypad))
+                }
+            }
+            if (tab == Tab.CONTACTS && selection.isEmpty() && state.contacts.isNotEmpty()) {
+                // Filtered to one label, a new contact goes in it (as in Google Contacts); made on Hidden, it's hidden.
+                FloatingActionButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.singleOrNull(), hidden = view == ContactsView.HIDDEN)) }) {
                     Glyph(R.drawable.ic_add, stringResource(R.string.create_contact))
                 }
             }
         },
     ) { padding ->
-        when (Tab.entries[tab]) {
-            Tab.CONTACTS -> ContactsTab(state, prefs, selection, padding, filter) { chosenLabels = it }
-            Tab.HIGHLIGHTS -> HighlightsTab(state, prefs, padding)
+        when (tab) {
+            Tab.CALLS -> CallsTab(state, prefs, padding)
+            Tab.CONTACTS -> ContactsTab(state, view, { view = it }, prefs, selection, padding, filter) { chosenLabels = it }
             Tab.ORGANISE -> OrganiseTab(state, prefs, padding)
             Tab.SETTINGS -> SettingsTab(prefs, padding)
         }
     }
 }
 
+/** A card at the top of the list about the phone's contacts: allowing access, or moving the rest in. */
+private enum class PhoneBanner { ACCESS, MOVE_IN }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContactsTab(
     state: ContactsState,
+    view: ContactsView,
+    onView: (ContactsView) -> Unit,
     prefs: Preferences,
     selection: SnapshotStateList<Long>,
     padding: PaddingValues,
@@ -158,17 +197,48 @@ private fun ContactsTab(
     val search = rememberTextFieldState()
     val query = search.text.toString()
     val country = remember(prefs.country) { app.country() }
-    val entries = remember(state.contacts, prefs.sortByLastName, prefs.lastNameFirst) { Directory.build(state.contacts, prefs) }
-    val visible = remember(entries, query, filter) { Query(query).let { q -> entries.filter { it.matches(q) && inAnyLabel(it.contact, filter) } } }
+    val hiddenEntries = remember(state.contacts, prefs.sortByLastName, prefs.lastNameFirst) { Directory.build(state.contacts.filter { it.hidden }, prefs) }
+    val openEntries = remember(state.contacts, prefs.sortByLastName, prefs.lastNameFirst) { Directory.build(state.contacts.filter { !it.hidden }, prefs) }
+    val allEntries = remember(hiddenEntries, openEntries) { Directory.merge(hiddenEntries, openEntries) }
+    val entries = when (view) {
+        ContactsView.ALL -> allEntries
+        ContactsView.OPEN -> openEntries
+        ContactsView.HIDDEN -> hiddenEntries
+    }
+    val q = remember(query) { Query(query) }
+    val visible = remember(entries, q, filter) { entries.filter { it.matches(q) && inAnyLabel(it.contact, filter) } }
     val favourites = remember(visible, query) { if (query.isBlank()) visible.filter { it.contact.starred } else emptyList() }
+    // A search finds people in the other list too: say so, rather than leave them out of sight.
+    val elsewhere = remember(view, q, filter, hiddenEntries, openEntries) {
+        val other = when (view) {
+            ContactsView.ALL -> emptyList()
+            ContactsView.OPEN -> hiddenEntries
+            ContactsView.HIDDEN -> openEntries
+        }
+        if (q.isEmpty) 0 else other.count { it.matches(q) && inAnyLabel(it.contact, filter) }
+    }
     val listState = rememberLazyListState()
-    var moveHelp by rememberSaveable { mutableStateOf(false) }
     var filtering by rememberSaveable { mutableStateOf(false) }
     val backup by app.app.backup.states.collectAsState()
+    val phone by app.app.phone.states.collectAsState()
+    // Dismissed before access was given: should it be lost later (taken back, or reset by Android), it shows again.
+    LaunchedEffect(phone.access) {
+        if (phone.access && prefs.accessBannerDismissed) app.settings.update { it.copy(accessBannerDismissed = false) }
+    }
     val restore = rememberRestore()
+    val banner = when {
+        view == ContactsView.HIDDEN || selection.isNotEmpty() || !phone.loaded -> null
+        phone.access && phone.others > 0 && !prefs.moveBannerDismissed -> PhoneBanner.MOVE_IN
+        !phone.access && !prefs.accessBannerDismissed -> PhoneBanner.ACCESS
+        else -> null
+    }
 
     BackHandler(enabled = selection.isNotEmpty()) { selection.clear() }
     BackHandler(enabled = selection.isEmpty() && query.isNotEmpty()) { search.clearText() }
+    // A banner turning up while the list is at the top is shown, rather than slipping in just above it.
+    LaunchedEffect(banner) {
+        if (banner != null && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
+    }
 
     fun toggle(id: Long) {
         if (id in selection) selection.remove(id) else selection.add(id)
@@ -177,22 +247,30 @@ private fun ContactsTab(
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
         if (selection.isEmpty()) {
             SearchPill(search, filtered = filter.size, onFilter = { filtering = true })
-            if (filter.isNotEmpty()) LabelChips(filter, onRemove = { label -> onFilter(filter - label) }, onClear = { onFilter(emptyList()) })
-            BackupAlert()
         } else {
             SelectionBar(state, selection, all = visible.map { it.contact.id })
         }
+        ViewTabs(
+            view,
+            onView,
+            counts = mapOf(
+                ContactsView.ALL to allEntries.size,
+                ContactsView.OPEN to openEntries.size,
+                ContactsView.HIDDEN to hiddenEntries.size,
+            ),
+        )
+        if (selection.isEmpty()) {
+            if (filter.isNotEmpty()) LabelChips(filter, onRemove = { label -> onFilter(filter - label) }, onClear = { onFilter(emptyList()) })
+            BackupAlert()
+        }
         when {
             !state.loaded -> Unit
-            state.contacts.isEmpty() -> Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
-                EmptyState(stringResource(R.string.empty_title), stringResource(R.string.empty_text)) {
-                    Button(onClick = { app.nav.push(Screen.Edit(0)) }) { Text(stringResource(R.string.create_contact)) }
-                    Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = { app.transfer.pickImport() }) { Text(stringResource(R.string.import_from_file)) }
-                    // A new phone, or a reinstall: the backup file brings them back, and is backed up to from then on.
-                    if (!backup.on) OutlinedButton(onClick = restore) { Text(stringResource(R.string.backup_restore)) }
-                    TextButton(onClick = { moveHelp = true }) { Text(stringResource(R.string.move_from_phone)) }
-                }
+            entries.isEmpty() -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = padding.calculateBottomPadding()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (banner != null) PhoneBannerCard(banner, phone.others)
+                EmptyList(view, showRestore = !backup.on, restore = restore)
             }
             visible.isEmpty() -> Column(
                 Modifier.fillMaxWidth().padding(32.dp),
@@ -204,9 +282,15 @@ private fun ContactsTab(
                     Spacer(Modifier.height(16.dp))
                     FilledTonalButton(onClick = { onFilter(emptyList()) }) { Text(stringResource(R.string.clear_filter)) }
                 } else {
-                    Text(stringResource(R.string.no_results, query), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.no_results, query), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    if (elsewhere > 0) {
+                        Spacer(Modifier.height(16.dp))
+                        Elsewhere(view, elsewhere) { onView(ContactsView.ALL) }
+                    }
                     Spacer(Modifier.height(16.dp))
-                    FilledTonalButton(onClick = { app.nav.push(Screen.Edit(0, label = filter.singleOrNull(), prefill = query.trim())) }) {
+                    FilledTonalButton(onClick = {
+                        app.nav.push(Screen.Edit(0, label = filter.singleOrNull(), prefill = query.trim(), hidden = view == ContactsView.HIDDEN))
+                    }) {
                         Text(stringResource(R.string.create_contact))
                     }
                 }
@@ -216,6 +300,7 @@ private fun ContactsTab(
                 contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 88.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                if (banner != null) item(key = "banner") { PhoneBannerCard(banner, phone.others) }
                 fun row(entry: Entry, keyPrefix: String) {
                     item(key = keyPrefix + entry.contact.id, contentType = "contact") {
                         val c = entry.contact
@@ -226,7 +311,8 @@ private fun ContactsTab(
                             subtitle = subtitle,
                             actions = if (selection.isEmpty()) app.actions else null,
                             selected = c.id in selection,
-                            onClick = { if (selection.isEmpty()) app.nav.push(Screen.Details(c.id)) else toggle(c.id) },
+                            hidden = view == ContactsView.ALL && c.hidden,
+                            onClick = { if (selection.isEmpty()) app.open(c) else toggle(c.id) },
                             onLongClick = { toggle(c.id) },
                         )
                     }
@@ -246,20 +332,29 @@ private fun ContactsTab(
                     }
                     row(entry, "c")
                 }
+                if (elsewhere > 0) {
+                    item(key = "elsewhere") {
+                        Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
+                            Elsewhere(view, elsewhere) { onView(ContactsView.ALL) }
+                        }
+                    }
+                }
                 item(key = "count") {
                     Text(
                         pluralStringResource(R.plurals.contacts_count, visible.size, visible.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
         }
     }
-    if (moveHelp) MoveFromPhoneDialog { moveHelp = false }
-    if (filtering) LabelFilterDialog(state, filter, onFilter) { filtering = false }
+    if (filtering) {
+        val count = { label: String -> entries.count { e -> e.contact.labels.any { it.equals(label, ignoreCase = true) } } }
+        LabelFilterDialog(state.labels, count, filter, onFilter) { filtering = false }
+    }
 }
 
 /** What the row shows under the name: the number one-tap Call dials, else the email or company. */
@@ -267,6 +362,143 @@ private fun subtitle(c: Contact, country: String): String? =
     c.callPhone?.let { PhoneNumbers.format(it.number, country) }
         ?: c.emails.firstOrNull()?.address
         ?: c.company.takeIf { it.isNotBlank() && c.hasName }
+
+/** All, Open and Hidden, each with how many contacts it holds. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ViewTabs(view: ContactsView, onView: (ContactsView) -> Unit, counts: Map<ContactsView, Int>) {
+    PrimaryTabRow(
+        selectedTabIndex = view.ordinal,
+        containerColor = Color.Transparent,
+        divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) },
+    ) {
+        ContactsView.entries.forEach { v ->
+            val selected = v == view
+            Tab(
+                selected = selected,
+                onClick = { onView(v) },
+                selectedContentColor = if (v == ContactsView.HIDDEN) Depth.Hidden else MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(v.icon, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(v.title), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    counts[v]?.let { n ->
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                n.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "3 more in Hidden · Show all": people a search found in the list that isn't shown. */
+@Composable
+private fun Elsewhere(view: ContactsView, count: Int, onShowAll: () -> Unit) {
+    val text = pluralStringResource(if (view == ContactsView.OPEN) R.plurals.search_more_hidden else R.plurals.search_more_open, count, count)
+    OutlinedButton(onClick = onShowAll) {
+        Glyph(if (view == ContactsView.OPEN) R.drawable.ic_visibility_off else R.drawable.ic_visibility, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text + " · " + stringResource(R.string.search_show_all))
+    }
+}
+
+/** Nobody in this list yet: how to fill it. */
+@Composable
+private fun EmptyList(view: ContactsView, showRestore: Boolean, restore: () -> Unit) {
+    val app = LocalAppState.current
+    val (title, text) = when (view) {
+        ContactsView.ALL -> R.string.empty_title to R.string.empty_text
+        ContactsView.OPEN -> R.string.open_empty_title to R.string.open_empty_text
+        ContactsView.HIDDEN -> R.string.hidden_empty_title to R.string.hidden_empty_text
+    }
+    EmptyState(stringResource(title), stringResource(text), art = view == ContactsView.ALL) {
+        Button(onClick = { app.nav.push(Screen.Edit(0, hidden = view == ContactsView.HIDDEN)) }) { Text(stringResource(R.string.create_contact)) }
+        if (view != ContactsView.HIDDEN) {
+            Spacer(Modifier.height(8.dp))
+            // The contacts in the phone's contact list (a Google account…), moved in to be kept here.
+            FilledTonalButton(onClick = { app.phone.askMoveIn() }) { Text(stringResource(R.string.move_in_phone)) }
+        }
+        if (view == ContactsView.ALL) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { app.transfer.pickImport() }) { Text(stringResource(R.string.import_from_file)) }
+            // A new phone, or a reinstall: the backup file brings them back, and is backed up to from then on.
+            if (showRestore) TextButton(onClick = restore) { Text(stringResource(R.string.backup_restore)) }
+        }
+    }
+}
+
+/** A big glossy disc with a glyph: the picture of a screen that's waiting for the user. */
+@Composable
+internal fun GlossyMark(@DrawableRes icon: Int, color: Color) {
+    Box(
+        Modifier
+            .size(96.dp)
+            .shadow(14.dp, CircleShape, ambientColor = color, spotColor = color)
+            .clip(CircleShape)
+            .background(Depth.gradient(color)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.matchParentSize().background(Depth.gloss))
+        Glyph(icon, null, Modifier.size(46.dp), tint = Color.White)
+    }
+}
+
+/**
+ * At the top of All and Open: without contacts access, other apps can't see the open contacts yet
+ * (Allow); with it, contacts still in the phone's contact list can be moved in. "Not now" puts it away.
+ */
+@Composable
+private fun PhoneBannerCard(banner: PhoneBanner, others: Int) {
+    val app = LocalAppState.current
+    val activity = LocalActivity.current
+    // Turned down for good: Android won't ask again, so Settings is the way.
+    val settings = banner == PhoneBanner.ACCESS && app.phone.denied &&
+        activity?.shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS) == false
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph(if (banner == PhoneBanner.ACCESS) R.drawable.ic_visibility else R.drawable.ic_download, null, Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    if (banner == PhoneBanner.ACCESS) {
+                        Text(stringResource(R.string.access_banner_title), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(if (settings) R.string.access_banner_denied else R.string.access_banner_text), style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text(pluralStringResource(R.plurals.move_banner_title, others, others), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.move_banner_text), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            Row(Modifier.align(Alignment.End)) {
+                TextButton(onClick = {
+                    app.settings.update { if (banner == PhoneBanner.ACCESS) it.copy(accessBannerDismissed = true) else it.copy(moveBannerDismissed = true) }
+                }) { Text(stringResource(R.string.not_now)) }
+                when {
+                    banner == PhoneBanner.MOVE_IN -> TextButton(onClick = { app.phone.askMoveIn() }) { Text(stringResource(R.string.move_in_action)) }
+                    settings -> TextButton(onClick = { app.actions.open(appSettings(app.app.packageName)) }) { Text(stringResource(R.string.open_settings)) }
+                    else -> TextButton(onClick = { app.phone.requestAccess() }) { Text(stringResource(R.string.allow)) }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ListHeader(text: String, star: Boolean = false) {
@@ -338,7 +570,7 @@ private fun LabelChips(labels: List<String>, onRemove: (String) -> Unit, onClear
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
     ) {
         items(labels, key = { it }) { label ->
             InputChip(
@@ -355,18 +587,18 @@ private fun LabelChips(labels: List<String>, onRemove: (String) -> Unit, onClear
 
 /** Picks the labels the Contacts list shows (contacts in any of them); each tick applies straight away. */
 @Composable
-private fun LabelFilterDialog(state: ContactsState, chosen: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+private fun LabelFilterDialog(labels: List<String>, count: (String) -> Int, chosen: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.action_filter)) },
         text = {
-            if (state.labels.isEmpty()) {
+            if (labels.isEmpty()) {
                 Text(stringResource(R.string.filter_no_labels), color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    items(state.labels, key = { it }) { label ->
+                    items(labels, key = { it }) { label ->
                         val on = chosen.any { it.equals(label, ignoreCase = true) }
-                        val count = remember(state.contacts, label) { state.withLabel(label).size }
+                        val n = remember(label, count) { count(label) }
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -380,7 +612,7 @@ private fun LabelFilterDialog(state: ContactsState, chosen: List<String>, onChan
                             Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.size(48.dp))
                             Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Text(
-                                count.toString(),
+                                n.toString(),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -402,14 +634,18 @@ private fun LabelFilterDialog(state: ContactsState, chosen: List<String>, onChan
     )
 }
 
-/** The top bar while contacts are selected (long-press): share, delete and more for all of them. */
+/**
+ * The top bar while contacts are selected (long-press): Hide (open ones) and Unhide (hidden ones), with
+ * Undo; then delete, and share, star, label, export and merge in the menu.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long>, all: List<Long>) {
     val app = LocalAppState.current
     var menu by remember { mutableStateOf(false) }
     var labelPicker by remember { mutableStateOf(false) }
-    val chosen = remember(state.contacts, selection.toList()) { state.contacts.filter { it.id in selection } }
+    val ids = selection.toList()
+    val chosen = remember(state.contacts, ids) { state.contacts.filter { it.id in selection } }
     val count = selection.size
     TopAppBar(
         navigationIcon = {
@@ -422,30 +658,49 @@ private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long
                 selection.clear()
                 selection.addAll(all)
             }) { Glyph(R.drawable.ic_select_all, stringResource(R.string.action_select_all)) }
-            IconButton(onClick = { app.actions.share(chosen) }) { Glyph(R.drawable.ic_share, stringResource(R.string.action_share)) }
+            if (chosen.any { !it.hidden }) {
+                IconButton(onClick = {
+                    app.setHidden(chosen.map { it.id }, hidden = true)
+                    selection.clear()
+                }) { Glyph(R.drawable.ic_visibility_off, stringResource(R.string.action_hide), tint = Depth.Hidden) }
+            }
+            if (chosen.any { it.hidden }) {
+                IconButton(onClick = {
+                    app.setHidden(chosen.map { it.id }, hidden = false)
+                    selection.clear()
+                }) { Glyph(R.drawable.ic_visibility, stringResource(R.string.action_unhide)) }
+            }
             IconButton(onClick = {
-                val ids = selection.toList()
+                val gone = selection.toList()
                 selection.clear()
                 app.launch {
-                    val n = app.store.moveToTrash(ids)
+                    val n = app.store.moveToTrash(gone)
                     app.undoable(
                         app.app.resources.getQuantityString(R.plurals.moved_to_trash, n, n),
                         app.app.getString(R.string.undo),
-                    ) { app.store.restore(ids) }
+                    ) { app.store.restore(gone) }
                 }
             }) { Glyph(R.drawable.ic_delete, stringResource(R.string.action_delete)) }
             Box {
                 IconButton(onClick = { menu = true }) { Glyph(R.drawable.ic_more_vert, stringResource(R.string.cd_more)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_share)) },
+                        leadingIcon = { Glyph(R.drawable.ic_share, null) },
+                        onClick = {
+                            menu = false
+                            app.actions.share(chosen)
+                        },
+                    )
                     val allStarred = chosen.isNotEmpty() && chosen.all { it.starred }
                     DropdownMenuItem(
                         text = { Text(stringResource(if (allStarred) R.string.action_remove_favourite else R.string.action_add_favourite)) },
                         leadingIcon = { Glyph(if (allStarred) R.drawable.ic_star_outline else R.drawable.ic_star, null) },
                         onClick = {
                             menu = false
-                            val ids = selection.toList()
-                            app.launch { app.store.setStarred(ids, !allStarred) }
+                            val starred = selection.toList()
                             selection.clear()
+                            app.launch { app.store.setStarred(starred, !allStarred) }
                         },
                     )
                     DropdownMenuItem(
@@ -471,10 +726,10 @@ private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long
                             leadingIcon = { Glyph(R.drawable.ic_merge, null) },
                             onClick = {
                                 menu = false
-                                val ids = selection.toList()
+                                val merging = selection.toList()
                                 selection.clear()
                                 app.launch {
-                                    app.store.merge(ids, app.country())?.let { merged ->
+                                    app.store.merge(merging, app.country())?.let { merged ->
                                         app.say(app.app.resources.getQuantityString(R.plurals.merged, 1, 1))
                                         app.nav.push(Screen.Details(merged.id))
                                     }
@@ -488,10 +743,10 @@ private fun SelectionBar(state: ContactsState, selection: SnapshotStateList<Long
     )
     if (labelPicker) {
         LabelPickerDialog(state.labels, onDismiss = { labelPicker = false }) { label ->
-            val ids = selection.toList()
+            val labelled = selection.toList()
             selection.clear()
             app.launch {
-                app.store.setLabel(ids, label, member = true)
+                app.store.setLabel(labelled, label, member = true)
                 app.say(app.app.getString(R.string.added_to_label, label))
             }
         }
@@ -513,7 +768,7 @@ fun LabelPickerDialog(labels: List<String>, onDismiss: () -> Unit, onPick: (Stri
         )
         return
     }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.action_add_to_label)) },
         text = {

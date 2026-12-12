@@ -3,14 +3,19 @@ package `in`.bipul.contacts.ui
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
+import android.content.ClipboardManager
 import android.content.IntentFilter
+import android.telecom.TelecomManager
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.MainActivity
+import `in`.bipul.contacts.actions.PhoneNumbers
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.Labels
 import `in`.bipul.contacts.data.Phone
@@ -22,9 +27,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** The list's one-tap Call and WhatsApp buttons. */
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp")
 class QuickActionsTest {
 
     @get:Rule
@@ -47,6 +54,9 @@ class QuickActionsTest {
     }
 
     private fun nextStarted(): Intent = shadowOf(compose.activity).nextStartedActivity
+
+    /** The phone app's Blocked numbers screen (TelecomManager's action, not public API). */
+    private val MANAGE_BLOCKED = "android.telecom.action.MANAGE_BLOCKED_NUMBERS"
 
     @Test
     fun `WhatsApp opens the chat of the mobile number with its country code`() {
@@ -82,6 +92,20 @@ class QuickActionsTest {
         app.settings.update { it.copy(directCall = false) }
         compose.onNodeWithContentDescription("Call Rahul Sharma").performClick()
         assertEquals(Intent.ACTION_DIAL, nextStarted().action)
+    }
+
+    @Test
+    fun `Block number opens the phone's blocked numbers, with the number copied to paste`() {
+        val telecom = compose.activity.getSystemService(TelecomManager::class.java)
+        shadowOf(telecom).setManageBlockNumbersIntent(Intent(MANAGE_BLOCKED))
+        compose.onNodeWithText("Rahul Sharma").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Contact info")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Mobile").performTouchInput { longClick() }
+        compose.onNodeWithText("Block number").performClick()
+        compose.onNodeWithText("Open blocked numbers").performClick()
+        assertEquals(MANAGE_BLOCKED, nextStarted().action)
+        val clip = compose.activity.getSystemService(ClipboardManager::class.java).primaryClip
+        assertEquals("98765 43210", clip?.getItemAt(0)?.text?.toString()?.let { PhoneNumbers.parts(it, "IN").second.trim() })
     }
 
     @Test

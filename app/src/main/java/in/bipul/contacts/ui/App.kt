@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.data.ContactsState
 import `in`.bipul.contacts.data.Preferences
+import `in`.bipul.contacts.ui.components.BlockDialog
 import `in`.bipul.contacts.ui.components.LocalPhotoCache
 import `in`.bipul.contacts.ui.components.NumberPicker
 import `in`.bipul.contacts.ui.components.PhotoCache
@@ -33,6 +34,8 @@ import `in`.bipul.contacts.ui.components.rememberContactActions
 import `in`.bipul.contacts.ui.details.DetailsScreen
 import `in`.bipul.contacts.ui.edit.EditScreen
 import `in`.bipul.contacts.ui.home.HomeScreen
+import `in`.bipul.contacts.ui.phone.PhoneDialogs
+import `in`.bipul.contacts.ui.phone.rememberPhoneAccess
 import `in`.bipul.contacts.ui.screens.BackupScreen
 import `in`.bipul.contacts.ui.screens.LabelScreen
 import `in`.bipul.contacts.ui.screens.MergeScreen
@@ -58,6 +61,8 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
     LaunchedEffect(Unit) {
         app.store.load()
         app.backup.start()
+        // Open contacts published to the phone's address book, for WhatsApp and the phone app.
+        app.phone.start()
     }
     ContactsTheme(prefs) {
         val dark = LocalDarkTheme.current
@@ -76,13 +81,19 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
         val wholeNames: () -> Boolean = remember { { app.settings.current.wholeNames } }
         val actions = rememberContactActions(app.store, app.settings, country, say)
         val transfer = rememberTransfer(app.store, country, wholeNames, say)
+        val phone = rememberPhoneAccess(app, say)
         val nav = rememberNavigator()
-        val appState = remember { AppState(app, nav, actions, transfer, snackbar, scope) }
+        val appState = remember { AppState(app, nav, actions, transfer, phone, snackbar, scope) }
         val photos = remember { PhotoCache(app.store.photos) }
         BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
+        // Calls are matched to contacts by number, and so by country: read them again when it changes.
+        LaunchedEffect(prefs.country) { app.calls.checkAccess() }
         LifecycleResumeEffect(Unit) {
             // The user's other phone may have changed the backup file meanwhile, or a backup may have failed.
             app.backup.check()
+            // Access to the phone's contacts or calls may have been given or taken back in Settings.
+            app.phone.checkAccess()
+            app.calls.checkAccess()
             onPauseOrDispose { }
         }
 
@@ -102,7 +113,9 @@ fun ContactsApp(app: ContactsApplication, requests: SnapshotStateList<Request>, 
                 }
             }
             NumberPicker(actions, remember(prefs.country) { app.country() })
+            BlockDialog(actions, remember(prefs.country) { app.country() })
             TransferDialogs(transfer)
+            PhoneDialogs(phone)
         }
 
         val request = requests.firstOrNull()

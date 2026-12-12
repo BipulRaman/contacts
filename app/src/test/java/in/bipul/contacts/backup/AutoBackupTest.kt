@@ -3,6 +3,7 @@ package `in`.bipul.contacts.backup
 import android.content.Context
 import android.net.Uri
 import `in`.bipul.contacts.data.Contact
+import `in`.bipul.contacts.formats.JsonBackup
 import `in`.bipul.contacts.data.ContactStore
 import `in`.bipul.contacts.data.ContactSync.ChangeType
 import kotlinx.coroutines.CoroutineScope
@@ -105,7 +106,7 @@ class AutoBackupTest {
         assertEquals(BackupProblem.NOT_A_BACKUP, phone.backup.current.problem)
         assertEquals(shopping, otherFile.readText())
 
-        val future = """{"format": "in.bipul.contacts.backup", "version": 2, "contacts": []}"""
+        val future = """{"format": "in.bipul.contacts.backup", "version": ${JsonBackup.VERSION + 1}, "contacts": []}"""
         val (newer, newerFile) = cloudFile("newer.json", future)
         assertTrue(phone.backup.turnOn(newer))
         assertFalse(phone.backup.backUp())

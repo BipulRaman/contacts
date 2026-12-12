@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,11 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import `in`.bipul.contacts.R
 import `in`.bipul.contacts.actions.PhoneNumbers
+import `in`.bipul.contacts.actions.WhatsApp
+import `in`.bipul.contacts.calls.CallHistory
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.Labels
 import `in`.bipul.contacts.data.Phone
@@ -54,6 +58,7 @@ import `in`.bipul.contacts.data.Preferences
 import `in`.bipul.contacts.ui.LocalAppState
 import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.ageOn
+import `in`.bipul.contacts.ui.calls.CallLine
 import `in`.bipul.contacts.ui.components.Avatar
 import `in`.bipul.contacts.ui.components.ConfirmDialog
 import `in`.bipul.contacts.ui.components.Glyph
@@ -62,10 +67,10 @@ import `in`.bipul.contacts.ui.components.PhoneAction
 import `in`.bipul.contacts.ui.components.QuickButton
 import `in`.bipul.contacts.ui.formatDate
 import `in`.bipul.contacts.ui.formatDay
+import `in`.bipul.contacts.ui.phone.HiddenSwitch
 import `in`.bipul.contacts.ui.theme.Depth
-import androidx.compose.ui.res.pluralStringResource
-import `in`.bipul.contacts.actions.WhatsApp
 
+/** A contact's page: photo and name, one-tap actions, whether other apps can see it, details and recent calls. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailsScreen(contact: Contact?, prefs: Preferences) {
@@ -76,6 +81,7 @@ fun DetailsScreen(contact: Contact?, prefs: Preferences) {
     }
     val name = contact.displayName(prefs.lastNameFirst)
     val country = remember(prefs.country) { app.country() }
+    val phone by app.app.phone.states.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -97,30 +103,18 @@ fun DetailsScreen(contact: Contact?, prefs: Preferences) {
                     Box {
                         IconButton(onClick = { menu = true }) { Glyph(R.drawable.ic_more_vert, stringResource(R.string.cd_more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_share)) },
-                                leadingIcon = { Glyph(R.drawable.ic_share, null) },
-                                onClick = {
-                                    menu = false
-                                    app.actions.share(listOf(contact))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_export)) },
-                                leadingIcon = { Glyph(R.drawable.ic_upload, null) },
-                                onClick = {
-                                    menu = false
-                                    app.transfer.export(listOf(contact))
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_delete)) },
-                                leadingIcon = { Glyph(R.drawable.ic_delete, null) },
-                                onClick = {
-                                    menu = false
-                                    confirmDelete = true
-                                },
-                            )
+                            MenuItem(R.string.action_share, R.drawable.ic_share) {
+                                menu = false
+                                app.actions.share(listOf(contact))
+                            }
+                            MenuItem(R.string.action_export, R.drawable.ic_upload) {
+                                menu = false
+                                app.transfer.export(listOf(contact))
+                            }
+                            MenuItem(R.string.action_delete, R.drawable.ic_delete) {
+                                menu = false
+                                confirmDelete = true
+                            }
                         }
                     }
                 },
@@ -130,7 +124,9 @@ fun DetailsScreen(contact: Contact?, prefs: Preferences) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             item { Header(contact, name) }
             item { Actions(contact) }
+            item { HiddenSwitch(contact.hidden, published = phone.access, onChange = { app.setHidden(listOf(contact.id), it) }) }
             item { ContactInfo(contact, country) }
+            item { RecentCalls(contact, country) }
             item { About(contact) }
             if (contact.notes.isNotBlank()) {
                 item {
@@ -173,6 +169,34 @@ fun DetailsScreen(contact: Contact?, prefs: Preferences) {
         )
     }
 }
+
+@Composable
+private fun MenuItem(text: Int, icon: Int, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(stringResource(text)) }, leadingIcon = { Glyph(icon, null) }, onClick = onClick)
+}
+
+/** The latest calls with any of the contact's numbers, once the app may read the call history. */
+@Composable
+private fun RecentCalls(contact: Contact, country: String) {
+    val app = LocalAppState.current
+    val history by app.app.calls.states.collectAsState()
+    if (!history.access) return
+    val keys = remember(contact.phones, country) {
+        contact.phones.associateBy { CallHistory.keyOf(it.number, country) }.filterKeys { it.isNotEmpty() }
+    }
+    val calls = remember(history.calls, keys) { if (keys.isEmpty()) emptyList() else history.calls.filter { it.key in keys }.take(MAX_RECENT_CALLS) }
+    if (calls.isEmpty()) return
+    Card {
+        CardTitle(stringResource(R.string.recent_calls))
+        for (call in calls) {
+            // Which number, when there's more than one.
+            val detail = if (contact.phones.size > 1) keys[call.key]?.let { Labels.name(it.label) } else null
+            CallLine(call, detail = detail)
+        }
+    }
+}
+
+private const val MAX_RECENT_CALLS = 8
 
 @Composable
 private fun Header(contact: Contact, name: String) {
@@ -294,7 +318,7 @@ private fun ContactInfo(contact: Contact, country: String) {
 @Composable
 private fun Divider() = HorizontalDivider(Modifier.padding(start = 60.dp, end = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-/** A number: tap to call; WhatsApp and Message buttons; long-press to copy it or make it the default. */
+/** A number: tap to call; WhatsApp and Message buttons; long-press to copy it, make it the default or block it. */
 @Composable
 private fun PhoneRow(contact: Contact, phone: Phone, icon: Int?, country: String) {
     val app = LocalAppState.current
@@ -328,6 +352,14 @@ private fun PhoneRow(contact: Contact, phone: Phone, icon: Int?, country: String
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.block_number)) },
+                leadingIcon = { Glyph(R.drawable.ic_block, null) },
+                onClick = {
+                    menu = false
+                    actions.block(phone.number)
+                },
+            )
             if (actions.hasWhatsAppBusiness()) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.open_in_whatsapp_business)) },
@@ -350,6 +382,7 @@ private fun PhoneRow(contact: Contact, phone: Phone, icon: Int?, country: String
     }
 }
 
+/** Dates, relations, websites and labels (a label chip opens the label). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun About(contact: Contact) {

@@ -47,9 +47,10 @@ sealed interface PhotoChange {
 data class ImportSummary(val added: Int, val skipped: Int)
 
 /**
- * The private contacts: a SQLite database in the app's own storage (one JSON row per contact plus
- * the label names), mirrored in memory as [contacts] for the UI. Nothing here is shared with
- * Android's contacts provider, so other apps can't see any of it.
+ * Every contact: a SQLite database in the app's own storage (one JSON row per contact plus the label
+ * names), mirrored in memory as [contacts] for the UI. Other apps can't read it; the open contacts
+ * (not hidden) are also published to the phone's address book by
+ * [PhoneMirror][in.bipul.contacts.phone.PhoneMirror], so WhatsApp and the phone app can name them.
  */
 class ContactStore(
     context: Context,
@@ -68,6 +69,9 @@ class ContactStore(
     suspend fun load() {
         locked { }
     }
+
+    /** No contacts, and none ever deleted: a new database (a new install, or the app's storage cleared). */
+    suspend fun isBlank(): Boolean = locked { state.value.all.isEmpty() && readTimes(GONE, UID).isEmpty() }
 
     /** For Caller ID, which looks numbers up on a thread of its own. */
     fun loadBlocking() = runBlocking { load() }
@@ -94,6 +98,12 @@ class ContactStore(
     }
 
     suspend fun setStarred(ids: Collection<Long>, starred: Boolean) = locked { update(ids) { it.copy(starred = starred) }.size }
+
+    /** Hides contacts from other apps (kept only here), or opens them to other apps again. Returns how many changed. */
+    suspend fun setHidden(ids: Collection<Long>, hidden: Boolean): Int = locked {
+        val set = ids.toSet()
+        update(state.value.all.filter { it.id in set && it.hidden != hidden }.map { it.id }) { it.copy(hidden = hidden) }.size
+    }
 
     suspend fun moveToTrash(ids: Collection<Long>): Int = locked {
         val t = now()

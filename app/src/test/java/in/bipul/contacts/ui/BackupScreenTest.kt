@@ -106,7 +106,8 @@ class BackupScreenTest {
         compose.onNodeWithText("Priya").assertExists()
         compose.onNodeWithText("Sync").performClick()
         compose.waitUntil(5_000) { app.store.current.contacts.any { it.givenName == "Priya" } }
-        assertTrue(app.backup.current.undoAt > 0)
+        // Undo is offered once the sync has kept its copy, a moment after the contacts change.
+        compose.waitUntil(5_000) { app.backup.current.undoAt > 0 }
         waitForText("Priya")
     }
 

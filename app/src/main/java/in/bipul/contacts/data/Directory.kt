@@ -66,10 +66,17 @@ object Directory {
                 text = searchText(c, name),
                 digits = c.phones.map { PhoneNumbers.digits(it.number) },
             )
-        }.sortedWith(
-            compareBy<Entry> { if (it.section == OTHER_SECTION) 1 else 0 }.thenBy { it.sortKey }.thenBy { it.contact.id },
-        )
+        }.sortedWith(ORDER)
     }
+
+    /** Two lists [build] made (with the same settings) as one, in list order: open and hidden contacts together. */
+    fun merge(a: List<Entry>, b: List<Entry>): List<Entry> = when {
+        a.isEmpty() -> b
+        b.isEmpty() -> a
+        else -> (a + b).sortedWith(ORDER)
+    }
+
+    private val ORDER = compareBy<Entry> { if (it.section == OTHER_SECTION) 1 else 0 }.thenBy { it.sortKey }.thenBy { it.contact.id }
 
     fun section(sortName: String): String {
         val first = sortName.trimStart().firstOrNull() ?: return OTHER_SECTION
@@ -157,7 +164,7 @@ object Duplicates {
         val phoneKeys = HashSet<String>()
         val phones = ArrayList<Phone>()
         for (p in group.flatMap { it.phones }) {
-            if (phoneKeys.add(PhoneNumbers.key(p.number, country) ?: p.number.trim())) {
+            if (phoneKeys.add(PhoneNumbers.fullKey(p.number, country) ?: p.number.trim())) {
                 phones += p.copy(primary = p.primary && phones.none { it.primary })
             }
         }
@@ -180,37 +187,42 @@ object Duplicates {
             notes = group.map { it.notes.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n\n"),
             labels = group.flatMap { it.labels }.distinctBy { it.lowercase(Locale.ROOT) },
             starred = group.any { it.starred },
+            // Hidden if any of them was: merging never shows someone to other apps.
+            hidden = group.any { it.hidden },
         )
     }
 }
 
 /** The contacts already saved, indexed for an import's "is this someone I have?" check. */
 class KnownContacts(contacts: List<Contact>, private val country: String) {
-    private val uids = HashSet<String>()
+    private val uids = HashMap<String, Contact>()
     private val names = HashMap<String, MutableList<Contact>>()
-    private val numbers = HashSet<String>()
+    private val numbers = HashMap<String, Contact>()
 
     init {
         contacts.forEach(::add)
     }
 
     fun add(c: Contact) {
-        if (c.uid.isNotEmpty()) uids += c.uid
+        if (c.uid.isNotEmpty()) uids[c.uid] = c
         Duplicates.nameKey(c)?.let { names.getOrPut(it) { ArrayList() } += c }
-        c.phones.forEach { p -> PhoneNumbers.key(p.number, country)?.let { numbers += it } }
+        c.phones.forEach { p -> PhoneNumbers.key(p.number, country)?.let { numbers.putIfAbsent(it, c) } }
     }
 
     /**
      * Same uid (a contact exported from here), or the same full name with a number or email in
      * common (or neither having any), or — without a name — a number already saved.
      */
-    fun matches(c: Contact): Boolean {
-        if (c.uid.isNotEmpty() && c.uid in uids) return true
+    fun matches(c: Contact): Boolean = find(c) != null
+
+    /** The contact saved already that [c] is (see [matches]), or null. */
+    fun find(c: Contact): Contact? {
+        if (c.uid.isNotEmpty()) uids[c.uid]?.let { return it }
         val keys = c.phones.mapNotNull { PhoneNumbers.key(it.number, country) }
-        val name = Duplicates.nameKey(c) ?: return keys.isNotEmpty() && keys.all { it in numbers }
-        val sameName = names[name] ?: return false
+        val name = Duplicates.nameKey(c) ?: return if (keys.isNotEmpty() && keys.all { it in numbers }) numbers[keys.first()] else null
+        val sameName = names[name] ?: return null
         val emails = c.emails.map { it.address.trim().lowercase(Locale.ROOT) }.toSet()
-        return sameName.any { other ->
+        return sameName.firstOrNull { other ->
             val otherKeys = other.phones.mapNotNull { PhoneNumbers.key(it.number, country) }
             val otherEmails = other.emails.map { it.address.trim().lowercase(Locale.ROOT) }
             (keys.isEmpty() && emails.isEmpty()) || keys.any { it in otherKeys } || otherEmails.any { it in emails }

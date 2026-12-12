@@ -2,15 +2,22 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The app's only permissions, neither of them a way to the phone's contacts or to the internet:
-         one-tap Call places the call itself (refuse it and calls open in the dialer instead), and
-         Caller ID posts a notification when a private contact rings (Android 13+ asks first).
-         There is deliberately no READ_CONTACTS, WRITE_CONTACTS or INTERNET: the contacts live only in
-         this app's private storage, out of reach of WhatsApp and every other app, and leave it only
-         through an export, a share, or the backup file the user picks (which that file's own app,
-         Drive or OneDrive, uploads). -->
+    <!-- The app's only permissions, none of them a way to the internet:
+         - one-tap Call places the call itself (refuse it and calls open in the dialer instead);
+         - Caller ID posts a notification when a hidden contact rings (Android 13+ asks first);
+         - contacts access, once the user allows it, publishes the open contacts to the phone's address
+           book (under the app's own account), so WhatsApp and the phone app can name them, and moves
+           in the contacts saved there before;
+         - call history access, once the user allows it, shows the phone's calls with names, hidden
+           contacts' too. It's only read.
+         There is deliberately no INTERNET: every contact lives in this app's private storage, hidden ones
+         only there, out of reach of WhatsApp and every other app; they leave it only through an export,
+         a share, or the backup file the user picks (which that file's own app, Drive or OneDrive, uploads). -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
 
     <!-- CALL_PHONE would otherwise hide the app from devices without a SIM (tablets). -->
     <uses-feature
@@ -83,6 +90,19 @@
             <intent-filter>
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
+        </service>
+
+        <!-- The app's own account (Settings → Accounts), which the open contacts are published in: Android
+             keeps contacts under an account. No password, no server, never synced. Only Android binds it. -->
+        <service
+            android:name=".phone.AccountService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accounts.AccountAuthenticator"
+                android:resource="@xml/authenticator" />
         </service>
 
         <!-- Shares a contact card (.vcf) with the app you pick, through a one-off read grant. -->

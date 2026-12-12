@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -83,6 +84,7 @@ import `in`.bipul.contacts.ui.components.Avatar
 import `in`.bipul.contacts.ui.components.ConfirmDialog
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.components.TextInputDialog
+import `in`.bipul.contacts.ui.phone.HiddenSwitch
 import `in`.bipul.contacts.ui.theme.Depth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,6 +113,7 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
     var badDates by remember { mutableStateOf(emptyList<Int>()) }
     var discard by rememberSaveable { mutableStateOf(false) }
     val dirty = photo != PhotoChange.Keep || form.result(country) != unchanged
+    val phone by app.app.phone.states.collectAsState()
 
     val close: () -> Unit = { if (dirty) discard = true else app.nav.pop() }
     BackHandler { close() }
@@ -177,6 +180,8 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
                 photo = PhotoChange.Remove
                 preview = null
             })
+            // Kept from WhatsApp and other apps, or published to the phone's address book for them.
+            HiddenSwitch(form.contact.hidden, published = phone.access, onChange = { form.contact = form.contact.copy(hidden = it) })
             NameFields(form, wholeName)
             WorkFields(form)
             PhoneFields(form, country)
@@ -204,8 +209,9 @@ fun EditScreen(screen: Screen.Edit, state: ContactsState) {
 }
 
 /**
- * A new contact, filled in from what was searched for ("Create contact" under no results) and the label
- * it's created in. A name searched for is split into first and last name, unless names are kept [wholeName].
+ * A new contact, filled in from what was searched for ("Create contact" under no results), the label
+ * it's created in, and whether it's hidden. A name searched for is split into first and last name,
+ * unless names are kept [wholeName].
  */
 internal fun blankContact(screen: Screen.Edit, wholeName: Boolean): Contact {
     val text = screen.prefill?.trim().orEmpty()
@@ -219,6 +225,7 @@ internal fun blankContact(screen: Screen.Edit, wholeName: Boolean): Contact {
         phones = if (isPhone) listOf(Phone(text)) else emptyList(),
         emails = if (isEmail) listOf(Email(text)) else emptyList(),
         labels = listOfNotNull(screen.label),
+        hidden = screen.hidden,
     )
 }
 

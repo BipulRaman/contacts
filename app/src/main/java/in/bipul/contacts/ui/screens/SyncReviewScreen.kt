@@ -506,5 +506,6 @@ private fun fieldLabel(f: ContactSync.Field) = when (f) {
     ContactSync.Field.NOTES -> R.string.sync_field_notes
     ContactSync.Field.LABELS -> R.string.sync_field_labels
     ContactSync.Field.FAVORITE -> R.string.sync_field_favorite
+    ContactSync.Field.HIDDEN -> R.string.sync_field_hidden
     ContactSync.Field.PHOTO -> R.string.sync_field_photo
 }

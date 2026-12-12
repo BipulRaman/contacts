@@ -171,7 +171,7 @@ data class Event(val date: PartialDate, val label: String = Labels.BIRTHDAY)
 
 data class Relation(val name: String, val label: String = Labels.SPOUSE)
 
-/** One private contact. Everything but [id] is saved; [id] is its row in the database. */
+/** One contact. Everything but [id] is saved; [id] is its row in the database. */
 data class Contact(
     val id: Long = 0,
     val uid: String = "",
@@ -196,6 +196,11 @@ data class Contact(
     val notes: String = "",
     val labels: List<String> = emptyList(),
     val starred: Boolean = false,
+    /**
+     * Kept from other apps: only in this app. A contact that isn't (an open one) is also published to
+     * the phone's address book, where WhatsApp and every app allowed to read contacts can see it.
+     */
+    val hidden: Boolean = false,
     /** When its photo (photos/<uid>.jpg) was last set; 0 without a photo. */
     val photo: Long = 0,
     val created: Long = 0,

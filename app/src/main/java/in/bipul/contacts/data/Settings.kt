@@ -26,6 +26,10 @@ data class Preferences(
     val callerId: Boolean = false,
     /** Merge suggestions the user dismissed (sorted uids joined by '|'). */
     val dismissedDuplicates: Set<String> = emptySet(),
+    /** The user said "Not now" to allowing contacts access, which lets other apps see the open contacts. */
+    val accessBannerDismissed: Boolean = false,
+    /** The user said "Not now" to moving in the contacts kept in the phone's contact list. */
+    val moveBannerDismissed: Boolean = false,
 )
 
 /** The app's settings, kept in SharedPreferences and observable by the UI. */
@@ -55,6 +59,8 @@ class Settings(private val prefs: SharedPreferences) {
         whatsApp = enumOr(prefs.getString(WHATSAPP, null), WhatsAppApp.AUTO),
         callerId = prefs.getBoolean(CALLER_ID, false),
         dismissedDuplicates = prefs.getStringSet(DISMISSED, null).orEmpty().toSet(),
+        accessBannerDismissed = prefs.getBoolean(ACCESS_BANNER_DISMISSED, false),
+        moveBannerDismissed = prefs.getBoolean(MOVE_BANNER_DISMISSED, false),
     )
 
     private fun write(p: Preferences) {
@@ -69,6 +75,8 @@ class Settings(private val prefs: SharedPreferences) {
             putString(WHATSAPP, p.whatsApp.name)
             putBoolean(CALLER_ID, p.callerId)
             putStringSet(DISMISSED, p.dismissedDuplicates)
+            putBoolean(ACCESS_BANNER_DISMISSED, p.accessBannerDismissed)
+            putBoolean(MOVE_BANNER_DISMISSED, p.moveBannerDismissed)
         }
     }
 
@@ -86,5 +94,7 @@ class Settings(private val prefs: SharedPreferences) {
         const val WHATSAPP = "whatsapp"
         const val CALLER_ID = "caller_id"
         const val DISMISSED = "dismissed_duplicates"
+        const val ACCESS_BANNER_DISMISSED = "access_banner_dismissed"
+        const val MOVE_BANNER_DISMISSED = "move_banner_dismissed"
     }
 }

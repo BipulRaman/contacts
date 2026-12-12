@@ -12,11 +12,20 @@ import org.robolectric.RuntimeEnvironment
 class PermissionsTest {
 
     @Test
-    fun `the app can't read the phone's contacts, and has no internet access`() {
+    fun `the app has no internet access, and the phone's contacts and calls only if the user allows`() {
         val context = RuntimeEnvironment.getApplication()
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         // androidx.core adds a signature permission of the app's own for its non-exported receivers.
         val requested = info.requestedPermissions.orEmpty().filterNot { it.startsWith(context.packageName) }
-        assertEquals(listOf(Manifest.permission.CALL_PHONE, Manifest.permission.POST_NOTIFICATIONS), requested)
+        assertEquals(
+            listOf(
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.POST_NOTIFICATIONS,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.WRITE_CONTACTS,
+                Manifest.permission.READ_CALL_LOG,
+            ),
+            requested,
+        )
     }
 }

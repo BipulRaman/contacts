@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import `in`.bipul.contacts.R
@@ -125,13 +128,22 @@ class Transfer internal constructor(
         }
     }
 
-    fun confirmImport(skipDuplicates: Boolean) {
+    /**
+     * Imports the previewed file; [hidden] keeps its contacts from other apps (else they're open contacts,
+     * which WhatsApp sees). A backup keeps each contact as it was.
+     */
+    fun confirmImport(skipDuplicates: Boolean, hidden: Boolean = false) {
         val p = preview ?: return
         preview = null
         scope.launch {
             busy = true
             try {
-                val result = store.import(p.file.contacts, p.file.labels, skipDuplicates, country())
+                val items = if (p.file.format == ImportFormat.BACKUP) {
+                    p.file.contacts
+                } else {
+                    p.file.contacts.map { ParsedContact(it.contact.copy(hidden = hidden), it.photo, it.nameAsGiven) }
+                }
+                val result = store.import(items, p.file.labels, skipDuplicates, country())
                 val res = context.resources
                 val message = res.getQuantityString(R.plurals.imported, result.added, result.added) +
                     if (result.skipped > 0) " · " + res.getQuantityString(R.plurals.skipped, result.skipped, result.skipped) else ""
@@ -293,6 +305,9 @@ private fun formatName(format: ImportFormat) = stringResource(
 @Composable
 private fun ImportDialog(preview: ImportPreview, transfer: Transfer) {
     val count = preview.file.contacts.size
+    // A backup brings each contact back hidden or open, as it was; other files' contacts are one or the other.
+    val backup = preview.file.format == ImportFormat.BACKUP
+    var hidden by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = transfer::cancelImport,
         title = { Text(stringResource(R.string.import_title)) },
@@ -301,20 +316,41 @@ private fun ImportDialog(preview: ImportPreview, transfer: Transfer) {
                 Text(pluralStringResource(R.plurals.import_found, count, count, formatName(preview.file.format)))
                 if (preview.known > 0) Text(pluralStringResource(R.plurals.import_known, preview.known, preview.known))
                 PreviewNames(preview.file.contacts)
+                if (!backup) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .toggleable(value = hidden, role = Role.Switch) { hidden = it }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.import_hidden), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(if (hidden) R.string.hidden_switch_on else R.string.hidden_switch_off),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = hidden, onCheckedChange = null)
+                    }
+                }
             }
         },
         confirmButton = {
             if (preview.known > 0) {
-                TextButton(onClick = { transfer.confirmImport(skipDuplicates = true) }) { Text(stringResource(R.string.import_skip_duplicates)) }
+                TextButton(onClick = { transfer.confirmImport(skipDuplicates = true, hidden) }) { Text(stringResource(R.string.import_skip_duplicates)) }
             } else {
-                TextButton(onClick = { transfer.confirmImport(skipDuplicates = false) }) { Text(stringResource(R.string.import_action)) }
+                TextButton(onClick = { transfer.confirmImport(skipDuplicates = false, hidden) }) { Text(stringResource(R.string.import_action)) }
             }
         },
         dismissButton = {
             Row {
                 TextButton(onClick = transfer::cancelImport) { Text(stringResource(R.string.cancel)) }
                 if (preview.known > 0) {
-                    TextButton(onClick = { transfer.confirmImport(skipDuplicates = false) }) { Text(stringResource(R.string.import_all)) }
+                    TextButton(onClick = { transfer.confirmImport(skipDuplicates = false, hidden) }) { Text(stringResource(R.string.import_all)) }
                 }
             }
         },

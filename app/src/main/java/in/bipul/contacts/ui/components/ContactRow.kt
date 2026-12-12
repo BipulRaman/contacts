@@ -30,7 +30,8 @@ import `in`.bipul.contacts.ui.theme.Depth
 
 /**
  * A contact in a list: avatar, name and the number one-tap Call dials, then the one-tap Call and
- * WhatsApp buttons (long-press either to pick another number). [actions] null hides the buttons.
+ * WhatsApp buttons (long-press either to pick another number). [actions] null hides the buttons;
+ * [hidden] badges the avatar, in lists of open and hidden contacts together.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -42,6 +43,7 @@ fun ContactRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    hidden: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
     trailing: @Composable RowScope.() -> Unit = {},
@@ -57,7 +59,7 @@ fun ContactRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Avatar(contact, name, 44.dp)
+            BadgedAvatar(contact, name, 44.dp, hidden = hidden && !selected)
             if (selected) {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),

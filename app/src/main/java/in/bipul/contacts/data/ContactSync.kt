@@ -19,7 +19,7 @@ object ContactSync {
     enum class ChangeType { ADDED, EDITED, TRASHED, RESTORED, DELETED }
 
     /** What a change touched. */
-    enum class Field { NAME, PHONE, EMAIL, ADDRESS, WORK, WEBSITE, DATES, RELATION, NOTES, LABELS, FAVORITE, PHOTO }
+    enum class Field { NAME, PHONE, EMAIL, ADDRESS, WORK, WEBSITE, DATES, RELATION, NOTES, LABELS, FAVORITE, HIDDEN, PHOTO }
 
     /** A contact changed on one side: [contact] as it is after the change (before it, for [ChangeType.DELETED]). */
     class Change(val uid: String, val type: ChangeType, val contact: Contact, val fields: Set<Field>)
@@ -186,6 +186,7 @@ object ContactSync {
         if (a.notes != b.notes) add(Field.NOTES)
         if (labelSet(a) != labelSet(b)) add(Field.LABELS)
         if (a.starred != b.starred) add(Field.FAVORITE)
+        if (a.hidden != b.hidden) add(Field.HIDDEN)
     }
 
     /** Whether [a] and [b] hold the same contacts (dates aside), photos and labels. */

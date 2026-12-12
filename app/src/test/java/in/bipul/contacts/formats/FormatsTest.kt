@@ -122,6 +122,14 @@ class FormatsTest {
     }
 
     @Test
+    fun `contacts saved before open ones existed come back hidden, and open ones stay open`() {
+        val old = """{"format":"in.bipul.contacts.backup","version":1,"contacts":[{"uid":"a","given":"Asha"}]}"""
+        assertTrue(Formats.read(old.toByteArray()).contacts.single().contact.hidden)
+        val bytes = Formats.write(ExportFormat.JSON, listOf(RICH, RICH.copy(uid = "hidden-one", hidden = true)), emptyList()) { null }
+        assertEquals(listOf(false, true), Formats.read(bytes).contacts.map { it.contact.hidden })
+    }
+
+    @Test
     fun `recognises each format from the content`() {
         val vcard = VCardWriter.write(listOf(RICH), VCardVersion.V30)
         assertEquals(ImportFormat.VCARD, Formats.read(byteArrayOf(-17, -69, -65) + vcard.toByteArray()).format)

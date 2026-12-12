@@ -47,6 +47,8 @@ object ContactJson {
         text("notes", c.notes)
         if (c.labels.isNotEmpty()) put("labels", JSONArray(c.labels))
         if (c.starred) put("starred", true)
+        // Contacts saved before open ones existed were all hidden: only open ones are marked.
+        if (!c.hidden) put("open", true)
         if (c.photo != 0L) put("photo", c.photo)
         if (c.created != 0L) put("created", c.created)
         if (c.updated != 0L) put("updated", c.updated)
@@ -90,6 +92,7 @@ object ContactJson {
         notes = o.optString("notes"),
         labels = o.optJSONArray("labels")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(),
         starred = o.optBoolean("starred"),
+        hidden = !o.optBoolean("open"),
         photo = o.optLong("photo"),
         created = o.optLong("created"),
         updated = o.optLong("updated"),

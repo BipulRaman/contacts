@@ -15,8 +15,12 @@ object JsonBackup {
 
     const val FORMAT = "in.bipul.contacts.backup"
 
-    /** The file format's version: a file of a higher one comes from a newer app, which this one never overwrites. */
-    const val VERSION = 1
+    /**
+     * The file format's version: a file of a higher one comes from a newer app, which this one never
+     * overwrites. 2: contacts shown to other apps are marked "open"; unmarked ones are hidden, as every
+     * contact of a version 1 file was (an older app writing the file would hide the open ones).
+     */
+    const val VERSION = 2
 
     /** [exported] is stamped into the file (automatic backups compare contents with a fixed one). */
     fun write(contacts: List<Contact>, labels: List<String>, photo: (Contact) -> ByteArray?, exported: Instant = Instant.now()): String {

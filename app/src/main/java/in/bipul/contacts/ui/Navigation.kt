@@ -16,7 +16,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import `in`.bipul.contacts.ContactsApplication
+import `in`.bipul.contacts.R
+import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.ui.components.ContactActions
+import `in`.bipul.contacts.ui.phone.PhoneAccess
 import `in`.bipul.contacts.ui.transfer.Transfer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -33,9 +36,12 @@ sealed interface Screen {
         override val key get() = "details/$id"
     }
 
-    /** [id] 0 creates a contact, optionally with a [label] or a number/name ([prefill]) filled in. */
-    data class Edit(val id: Long, val label: String? = null, val prefill: String? = null) : Screen {
-        override val key get() = "edit/$id/${Uri.encode(label.orEmpty())}/${Uri.encode(prefill.orEmpty())}"
+    /**
+     * [id] 0 creates a contact, optionally with a [label] or a number/name ([prefill]) filled in, and
+     * [hidden] from other apps from the start.
+     */
+    data class Edit(val id: Long, val label: String? = null, val prefill: String? = null, val hidden: Boolean = false) : Screen {
+        override val key get() = "edit/$id/${Uri.encode(label.orEmpty())}/${Uri.encode(prefill.orEmpty())}/${if (hidden) "hidden" else ""}"
     }
 
     data class Label(val name: String) : Screen {
@@ -74,6 +80,7 @@ sealed interface Screen {
                     id = parts.getOrNull(0)?.toLongOrNull() ?: 0,
                     label = parts.getOrNull(1)?.let(Uri::decode)?.ifEmpty { null },
                     prefill = parts.getOrNull(2)?.let(Uri::decode)?.ifEmpty { null },
+                    hidden = parts.getOrNull(3) == "hidden",
                 )
             }
             else -> null
@@ -135,13 +142,14 @@ fun rememberNavigator(): Navigator {
     return navigator
 }
 
-/** What every screen needs: the store and settings, navigation, the one-tap actions, import/export and messages. */
+/** What every screen needs: the store and settings, navigation, the one-tap actions, import/export, the phone's contacts and messages. */
 @Stable
 class AppState(
     val app: ContactsApplication,
     val nav: Navigator,
     val actions: ContactActions,
     val transfer: Transfer,
+    val phone: PhoneAccess,
     val snackbar: SnackbarHostState,
     private val scope: CoroutineScope,
 ) {
@@ -149,6 +157,26 @@ class AppState(
     val settings get() = app.settings
 
     fun country() = app.country()
+
+    /** A contact's page. */
+    fun open(contact: Contact) {
+        nav.push(Screen.Details(contact.id))
+    }
+
+    /** Hides contacts from other apps (or opens them to other apps again), with Undo for those that changed. */
+    fun setHidden(ids: List<Long>, hidden: Boolean) {
+        val changing = ids.filter { store.current.find(it)?.let { c -> c.hidden != hidden } == true }
+        if (changing.isEmpty()) return
+        launch {
+            val n = store.setHidden(changing, hidden)
+            if (n == 0) return@launch
+            val res = app.resources
+            undoable(
+                res.getQuantityString(if (hidden) R.plurals.hidden_done else R.plurals.unhidden_done, n, n),
+                res.getString(R.string.undo),
+            ) { store.setHidden(changing, !hidden) }
+        }
+    }
 
     fun launch(block: suspend CoroutineScope.() -> Unit) {
         scope.launch(block = block)

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Private Contacts</string>
 
     <!-- Navigation -->
     <string name="tab_contacts">Contacts</string>
-    <string name="tab_highlights">Highlights</string>
+    <string name="tab_calls">Calls</string>
     <string name="tab_organise">Organise</string>
     <string name="cd_back">Back</string>
     <string name="cd_close">Close</string>
@@ -18,8 +18,8 @@
         <item quantity="one">%d contact</item>
         <item quantity="other">%d contacts</item>
     </plurals>
-    <string name="empty_title">Your private contacts</string>
-    <string name="empty_text">Contacts saved here stay out of your phone\'s address book, so WhatsApp and other apps can\'t see them.</string>
+    <string name="empty_title">All your contacts, in one place</string>
+    <string name="empty_text">Keep every contact here. WhatsApp and other apps see the open ones; the ones you hide stay in this app only.</string>
     <string name="create_contact">Create contact</string>
     <string name="no_results">No contacts match “%1$s”</string>
     <string name="action_filter">Filter by label</string>
@@ -30,6 +30,87 @@
     <string name="cd_call">Call %1$s</string>
     <string name="cd_whatsapp">WhatsApp %1$s</string>
     <string name="cd_message">Message %1$s</string>
+    <string name="view_all">All</string>
+    <string name="view_open">Open</string>
+    <string name="view_hidden">Hidden</string>
+    <string name="status_hidden">Hidden · only in this app</string>
+    <string name="status_open">Open · other apps can see it</string>
+    <string name="action_hide">Hide</string>
+    <string name="action_unhide">Unhide</string>
+    <string name="hidden_switch_title">Hidden from other apps</string>
+    <string name="hidden_switch_on">Only in this app. WhatsApp and other apps can\'t see it.</string>
+    <string name="hidden_switch_off">WhatsApp and other apps can see it.</string>
+    <string name="hidden_switch_off_waiting">WhatsApp and other apps will see it once you allow contacts access.</string>
+    <plurals name="hidden_done">
+        <item quantity="one">%d contact hidden from other apps</item>
+        <item quantity="other">%d contacts hidden from other apps</item>
+    </plurals>
+    <plurals name="unhidden_done">
+        <item quantity="one">%d contact shown to other apps</item>
+        <item quantity="other">%d contacts shown to other apps</item>
+    </plurals>
+    <string name="phone_contacts_failed">Couldn\'t change your phone\'s contact list</string>
+    <string name="open_access_allow">Allow access</string>
+    <string name="open_settings">Open settings</string>
+    <string name="allow">Allow</string>
+    <string name="not_now">Not now</string>
+    <string name="access_banner_title">Keep all your contacts here</string>
+    <string name="access_banner_text">Allow contacts access to move in your phone\'s contacts, and so WhatsApp and the phone app can name your open ones. Hidden contacts stay hidden.</string>
+    <string name="access_banner_denied">Contacts access is off. Allow it in Settings → Permissions, so other apps can name your open contacts.</string>
+    <plurals name="move_banner_title">
+        <item quantity="one">%d contact is still in your phone\'s contact list</item>
+        <item quantity="other">%d contacts are still in your phone\'s contact list</item>
+    </plurals>
+    <string name="move_banner_text">Move them here, so this app keeps all your contacts. WhatsApp goes on seeing them.</string>
+    <string name="move_in_action">Move here</string>
+    <string name="move_in_phone">Move in phone contacts</string>
+    <plurals name="move_in_title">
+        <item quantity="one">Move %d contact here?</item>
+        <item quantity="other">Move %d contacts here?</item>
+    </plurals>
+    <string name="move_in_text">Each comes in with every detail, photo and label, and WhatsApp and other apps go on seeing it. Then it\'s removed from your phone\'s contact list, so this app keeps all your contacts.</string>
+    <string name="move_in_accounts">They\'re removed from %1$s too, on all your devices (Google keeps them in its Trash for 30 days). Keep Backup on here: Google won\'t back them up any more.</string>
+    <plurals name="move_in_hidden">
+        <item quantity="one">%d of them is hidden here already, so it stays hidden: WhatsApp won\'t see it any more.</item>
+        <item quantity="other">%d of them are hidden here already, so they stay hidden: WhatsApp won\'t see them any more.</item>
+    </plurals>
+    <plurals name="moved_in">
+        <item quantity="one">%d contact moved here</item>
+        <item quantity="other">%d contacts moved here</item>
+    </plurals>
+    <plurals name="move_in_left">
+        <item quantity="one">%d is still in your phone\'s contact list</item>
+        <item quantity="other">%d are still in your phone\'s contact list</item>
+    </plurals>
+    <string name="move_in_none">No contacts to move: they\'re all here</string>
+    <string name="move_in_failed">Couldn\'t share your contacts with other apps, so nothing was removed from your phone\'s contact list</string>
+    <string name="phone_allow">Show open contacts to other apps</string>
+    <string name="phone_allow_detail">Allow contacts access, so WhatsApp and the phone app can name them</string>
+    <string name="phone_failed">Couldn\'t share open contacts with other apps</string>
+    <string name="phone_failed_detail">Tap to try again</string>
+    <plurals name="move_in_detail">
+        <item quantity="one">%d in your phone\'s contact list</item>
+        <item quantity="other">%d in your phone\'s contact list</item>
+    </plurals>
+    <string name="phone_published">Open contacts shared with other apps</string>
+    <plurals name="phone_published_detail">
+        <item quantity="one">%d shared with WhatsApp and the phone app · hidden ones never</item>
+        <item quantity="other">%d shared with WhatsApp and the phone app · hidden ones never</item>
+    </plurals>
+    <string name="import_hidden">Hide from other apps</string>
+    <string name="hidden_empty_title">No hidden contacts yet</string>
+    <string name="hidden_empty_text">Hide a contact with the switch on its page, or select contacts and tap the eye. Hidden contacts stay in this app only, so WhatsApp and other apps can\'t see them.</string>
+    <string name="open_empty_title">No open contacts</string>
+    <string name="open_empty_text">Open contacts are the ones WhatsApp and other apps can see. Create one, or move in the contacts from your phone\'s contact list.</string>
+    <plurals name="search_more_open">
+        <item quantity="one">%d more in Open</item>
+        <item quantity="other">%d more in Open</item>
+    </plurals>
+    <plurals name="search_more_hidden">
+        <item quantity="one">%d more in Hidden</item>
+        <item quantity="other">%d more in Hidden</item>
+    </plurals>
+    <string name="search_show_all">Show all</string>
     <plurals name="selected_count">
         <item quantity="one">%d selected</item>
         <item quantity="other">%d selected</item>
@@ -155,23 +236,37 @@
     <string name="invalid_date">Check the dates: one of them isn\'t a real day</string>
     <string name="empty_contact">Add a name, number or email first</string>
 
-    <!-- Highlights -->
-    <string name="coming_up">Coming up</string>
-    <string name="recently_added">Recently added</string>
+    <!-- Calls -->
     <string name="today">Today</string>
-    <string name="tomorrow">Tomorrow</string>
-    <plurals name="in_days">
-        <item quantity="one">In %d day</item>
-        <item quantity="other">In %d days</item>
-    </plurals>
-    <string name="turns">turns %1$d</string>
-    <plurals name="years_since">
-        <item quantity="one">%d year</item>
-        <item quantity="other">%d years</item>
-    </plurals>
-    <string name="highlights_empty_title">Nothing to highlight yet</string>
-    <string name="highlights_empty_text">Star your favourite people and add birthdays to see them here.</string>
-    <string name="cd_send_wishes">Send wishes to %1$s on WhatsApp</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="calls_missed">Missed</string>
+    <string name="calls_access_title">See your calls here</string>
+    <string name="calls_access_text">Allow access to your call history to see who called, with names, hidden contacts\' too: your phone app shows only their numbers. Private Contacts only reads it, and has no internet access.</string>
+    <string name="calls_access_denied">Call history access is off. Allow it in Settings → Permissions → Call logs. If Android says it\'s a restricted setting, first tap ⋮ on the app\'s page there and choose Allow restricted settings.</string>
+    <string name="calls_empty">No calls yet</string>
+    <string name="calls_missed_empty">No missed calls</string>
+    <string name="calls_hidden_empty">No calls with hidden contacts</string>
+    <string name="withheld_number">Private number</string>
+    <string name="call_incoming">Incoming call</string>
+    <string name="call_outgoing">Outgoing call</string>
+    <string name="call_missed">Missed call</string>
+    <string name="call_declined">Declined call</string>
+    <string name="call_blocked">Blocked call</string>
+    <string name="call_voicemail">Voicemail</string>
+    <string name="recent_calls">Recent calls</string>
+    <string name="call_history">Call history</string>
+    <!-- Abbreviated units, the same for any number. -->
+    <string name="duration_minutes" tools:ignore="PluralsCandidate">%1$d min %2$d sec</string>
+    <string name="duration_seconds" tools:ignore="PluralsCandidate">%1$d sec</string>
+    <string name="not_in_contacts">Not in your contacts</string>
+    <string name="view_contact">View contact</string>
+    <string name="create_hidden_contact">Save as hidden contact</string>
+    <string name="keypad">Keypad</string>
+    <string name="block_number">Block number</string>
+    <string name="block_title">Block %1$s?</string>
+    <string name="block_text">Android lets only your phone app block numbers, so it opens its Blocked numbers list with this number copied: tap Add a number and paste it. A blocked number can\'t call or text you.</string>
+    <string name="block_open">Open blocked numbers</string>
+    <string name="no_app_block">Your phone doesn\'t let other apps open its blocked numbers: block it from the phone app</string>
 
     <!-- Organise -->
     <string name="merge_and_fix">Merge &amp; fix</string>
@@ -185,14 +280,8 @@
     <string name="import_detail">vCard, CSV, Excel, LDIF or a backup</string>
     <string name="export_to_file">Export to file</string>
     <string name="export_detail">Back up or move your contacts</string>
-    <string name="move_from_phone">Move from phone contacts</string>
-    <string name="move_detail">Hide them from WhatsApp and other apps</string>
     <string name="trash">Trash</string>
-    <string name="privacy_banner">Stored only on this phone, hidden from WhatsApp and every other app.</string>
-    <string name="move_title">Move contacts from your phone</string>
-    <string name="move_text">1. Open your phone\'s Contacts app and select the contacts to hide.\n2. Tap Share and choose Private Contacts: they\'re imported here.\n3. Back in the Contacts app, delete them, so other apps can\'t see them any more.\n\nOr export them there as a .vcf file and use Import from file here.</string>
-    <string name="open_contacts_app">Open Contacts</string>
-    <string name="got_it">Got it</string>
+    <string name="privacy_banner">Hidden contacts stay in this app only: WhatsApp and every other app can\'t see them.</string>
 
     <!-- Labels -->
     <string name="rename_label">Rename label</string>
@@ -334,7 +423,7 @@
     <string name="caller_id_release">Change Caller ID &amp; spam app</string>
     <string name="caller_id_role_note">Android lets one app at a time be the Caller ID &amp; spam app. Private Contacts only adds names; it never blocks, silences or rejects calls.</string>
     <string name="settings_privacy">Privacy</string>
-    <string name="privacy_text">Private Contacts has no internet access and no permission to your phone\'s contacts. Everything is stored in this app only, so WhatsApp and other apps can\'t read it.</string>
+    <string name="privacy_text">Private Contacts has no internet access. Every contact is kept in this app. Open ones are also shared with your phone\'s contact list (under a Private Contacts account), so WhatsApp and other apps can name them; hidden ones stay in this app only.</string>
     <string name="settings_about">About</string>
     <string name="version">Version %1$s</string>
 
@@ -429,6 +518,7 @@
     <string name="sync_field_notes">notes</string>
     <string name="sync_field_labels">labels</string>
     <string name="sync_field_favorite">favourite</string>
+    <string name="sync_field_hidden">hidden or open</string>
     <string name="sync_field_photo">photo</string>
     <string name="sync_damaged_title">The backup file can\'t be read</string>
     <string name="sync_damaged_text">It was changed outside this phone and isn\'t a Private Contacts backup any more: it\'s damaged, or was emptied. Private Contacts hasn\'t written over it, and nothing on this phone has changed.</string>

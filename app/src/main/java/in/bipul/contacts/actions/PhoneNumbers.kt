@@ -79,6 +79,17 @@ object PhoneNumbers {
     fun key(number: String, country: String): String? =
         e164(number, country) ?: digits(main(number)).takeIf { it.length >= 6 }?.takeLast(10)
 
+    /**
+     * Like [key], but numbers with different extensions or pauses ("ext 23", ",,1234#") stay apart: for
+     * telling whether two saved numbers are the same entry, so combining them never drops one.
+     */
+    fun fullKey(number: String, country: String): String? {
+        val n = number.trim()
+        val base = key(n, country) ?: return null
+        val rest = n.removePrefix(main(n)).filter { it.isDigit() || it in ",;#*" }
+        return if (rest.isEmpty()) base else "$base|$rest"
+    }
+
     /** Whether two numbers reach the same phone, written with or without the country code, spaced differently… */
     fun same(a: String, b: String, country: String): Boolean {
         val ea = e164(a, country)

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.telecom.TelecomManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -18,10 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -65,6 +68,9 @@ class ContactActions internal constructor(
 ) {
     /** A contact whose numbers are being offered, and what to do with the one picked. */
     var picking by mutableStateOf<Pair<Contact, PhoneAction>?>(null)
+
+    /** A number waiting for the user to confirm blocking it. */
+    var blocking by mutableStateOf<String?>(null)
 
     fun call(contact: Contact) {
         contact.callPhone?.let { call(it.number) }
@@ -121,6 +127,23 @@ class ContactActions internal constructor(
         if (!start(context, ShareContacts.intent(context, contacts, store.photos, title))) say(context.getString(R.string.no_app_share))
     }
 
+    /** Asks to block [number] (calls and texts from it), in the phone's own block list. */
+    fun block(number: String) {
+        blocking = number
+    }
+
+    /**
+     * Android lets only the phone and messaging apps change its block list: opens its Blocked numbers
+     * screen with the number copied, ready to paste into "Add a number".
+     */
+    fun confirmBlock() {
+        val number = blocking ?: return
+        blocking = null
+        copy(number)
+        val intent = context.getSystemService(TelecomManager::class.java)?.createManageBlockedNumbersIntent()
+        if (intent == null || !start(context, intent)) say(context.getString(R.string.no_app_block))
+    }
+
     fun copy(text: String) {
         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(text, text))
         // Android 13+ confirms copies itself.
@@ -161,6 +184,20 @@ fun rememberContactActions(store: ContactStore, settings: Settings, country: () 
     }
     holder[0] = actions
     return actions
+}
+
+/** Confirms blocking a number: the phone's Blocked numbers screen opens, with the number ready to paste. */
+@Composable
+fun BlockDialog(actions: ContactActions, country: String) {
+    val number = actions.blocking ?: return
+    AlertDialog(
+        onDismissRequest = { actions.blocking = null },
+        icon = { Glyph(R.drawable.ic_block, null, tint = Depth.Missed) },
+        title = { Text(stringResource(R.string.block_title, PhoneNumbers.format(number, country))) },
+        text = { Text(stringResource(R.string.block_text)) },
+        confirmButton = { TextButton(onClick = actions::confirmBlock) { Text(stringResource(R.string.block_open)) } },
+        dismissButton = { TextButton(onClick = { actions.blocking = null }) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** The sheet that asks which number to call, WhatsApp or message. */

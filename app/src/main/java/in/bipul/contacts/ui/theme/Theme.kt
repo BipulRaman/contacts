@@ -99,4 +99,11 @@ object Depth {
     /** Backup status: done, or needs the user's attention. */
     val Success = Color(0xFF1E9E4A)
     val Warning = Color(0xFFE37400)
+
+    /** Hidden contacts: kept out of the phone's address book, away from other apps. */
+    val Hidden = Color(0xFF3949AB)
+
+    /** Calls: answered (incoming), made, and missed or declined. */
+    val Incoming = Color(0xFF1A73E8)
+    val Missed = Color(0xFFD93025)
 }
