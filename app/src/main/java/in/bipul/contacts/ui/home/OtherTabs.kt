@@ -58,9 +58,10 @@ internal fun OrganiseTab(state: ContactsState, prefs: Preferences, padding: Padd
     val duplicates by produceState(0, state.contacts, prefs.dismissedDuplicates) {
         value = withContext(Dispatchers.Default) { Duplicates.groups(state.contacts, app.country(), prefs.dismissedDuplicates).size }
     }
+    // Below the status bar, not scrolling under its clock and icons (as the other tabs).
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
+        Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+        contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp),
     ) {
         item { TabTitle(stringResource(R.string.tab_organise)) }
         item { InfoCard(R.drawable.ic_shield, stringResource(R.string.privacy_banner)) }

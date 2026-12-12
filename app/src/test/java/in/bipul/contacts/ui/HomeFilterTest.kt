@@ -3,6 +3,7 @@ package `in`.bipul.contacts.ui
 import android.view.ViewGroup
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -42,12 +43,14 @@ class HomeFilterTest {
 
     private fun tick(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
 
-    /** The keyboard shown or put away, as Android tells the app through the window's insets. */
-    private fun keyboard(up: Boolean) {
+    /** What Android tells the app through the window's insets: the status bar's height (px), and the keyboard up or not. */
+    private fun insets(statusBar: Int = 0, keyboard: Boolean = false) {
         compose.runOnUiThread {
             val insets = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (up) 900 else 0))
-                .setVisible(WindowInsetsCompat.Type.ime(), up)
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
+                .setVisible(WindowInsetsCompat.Type.statusBars(), statusBar > 0)
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (keyboard) 900 else 0))
+                .setVisible(WindowInsetsCompat.Type.ime(), keyboard)
                 .build()
             ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById<ViewGroup>(android.R.id.content), insets)
         }
@@ -71,12 +74,12 @@ class HomeFilterTest {
         search.performTextInput("Rah")
         compose.waitUntil(5_000) { !shown("Neha") }
 
-        keyboard(up = true)
+        insets(keyboard = true)
         back()
         search.assert(hasText("Rah"))
         assertFalse(shown("Neha"))
 
-        keyboard(up = false)
+        insets(keyboard = false)
         compose.onNode(hasText("Calls") and isSelectable()).performClick()
         compose.onNode(hasText("Contacts") and isSelectable()).performClick()
         compose.waitUntil(5_000) { shown("Rahul") }
@@ -117,6 +120,16 @@ class HomeFilterTest {
         compose.onNodeWithText("Save").performClick()
         compose.waitUntil(5_000) { app.store.current.contacts.any { it.givenName == "Priya" } }
         assertEquals(listOf("Family"), app.store.current.contacts.single { it.givenName == "Priya" }.labels)
+    }
+
+    @Test
+    fun `Organise and Settings start below the status bar, so nothing scrolls under its clock and icons`() {
+        for (tab in listOf("Organise", "Settings")) {
+            compose.onNode(hasText(tab) and isSelectable()).performClick()
+            insets(statusBar = 96)
+            val list = compose.onAllNodes(hasScrollAction())[0].fetchSemanticsNode()
+            assertEquals(96f, list.boundsInRoot.top, 0.5f)
+        }
     }
 
     @Test

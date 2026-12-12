@@ -85,7 +85,8 @@ fun SettingsTab(prefs: Preferences, padding: PaddingValues) {
         CallerId.roleRequest(context)?.let(role::launch)
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
+    // Below the status bar, not scrolling under its clock and icons (as the other tabs).
+    LazyColumn(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 24.dp)) {
         item { TabTitle(stringResource(R.string.settings)) }
         item { SectionHeader(stringResource(R.string.settings_display)) }
         item {
