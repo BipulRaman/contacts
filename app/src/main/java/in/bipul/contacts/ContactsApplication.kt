@@ -12,6 +12,7 @@ import `in`.bipul.contacts.phone.PhoneMirror
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 /** Holds the one contact store and settings shared by the activity and the Caller ID service. */
 class ContactsApplication : Application() {
@@ -37,6 +38,12 @@ class ContactsApplication : Application() {
 
     /** The country for numbers saved without a country code (Settings, else SIM / network / language). */
     fun country(): String = PhoneNumbers.defaultCountry(this, settings.current.country)
+
+    /** Never called on a phone; tests' emulated app ends here, and its work (a publish due shortly) with it. */
+    override fun onTerminate() {
+        scope.cancel()
+        super.onTerminate()
+    }
 }
 
 val Context.contactsApp: ContactsApplication get() = applicationContext as ContactsApplication

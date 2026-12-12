@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,8 +65,11 @@ import `in`.bipul.contacts.calls.CallKind
 import `in`.bipul.contacts.calls.CallRecord
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.ContactsState
+import `in`.bipul.contacts.data.Directory
 import `in`.bipul.contacts.data.Labels
 import `in`.bipul.contacts.data.Preferences
+import `in`.bipul.contacts.data.Query
+import `in`.bipul.contacts.data.searchKey
 import `in`.bipul.contacts.ui.LocalAppState
 import `in`.bipul.contacts.ui.Screen
 import `in`.bipul.contacts.ui.components.BadgedAvatar
@@ -77,6 +81,7 @@ import `in`.bipul.contacts.ui.components.TabTitle
 import `in`.bipul.contacts.ui.formatDay
 import `in`.bipul.contacts.ui.formatWhen
 import `in`.bipul.contacts.ui.home.GlossyMark
+import `in`.bipul.contacts.ui.home.SearchPill
 import `in`.bipul.contacts.ui.home.appSettings
 import `in`.bipul.contacts.ui.phone.ContactStatus
 import `in`.bipul.contacts.ui.theme.Depth
@@ -97,6 +102,12 @@ private enum class CallFilter(@StringRes val title: Int, @DrawableRes val icon: 
 /** Calls with the same phone one after another on one day: one row, as phone apps show them. */
 private class CallGroup(val calls: List<CallRecord>, val contact: Contact?) {
     val latest: CallRecord get() = calls.first()
+
+    /** What a search looks through: the contact's names and details (as the Contacts search does), else the phone's name for the number. */
+    private val text by lazy { contact?.let { Directory.searchText(it) } ?: searchKey(latest.cachedName) }
+    private val digits by lazy { listOf(PhoneNumbers.digits(latest.number)) }
+
+    fun matches(query: Query): Boolean = query.matches(text, digits)
 }
 
 /** The list as each filter shows it, and every call with each number (for the details sheet). */
@@ -148,12 +159,12 @@ private fun callList(calls: List<CallRecord>, contacts: List<Contact>, country: 
 
 /**
  * The Calls tab: the phone's call history with names put to the numbers, hidden contacts' too (the
- * phone's own app shows only their numbers). One tap calls back or opens WhatsApp; tapping a row
- * shows the call's details and every call with that number.
+ * phone's own app shows only their numbers), searched by name or number with [search]. One tap calls
+ * back or opens WhatsApp; tapping a row shows the call's details and every call with that number.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun CallsTab(state: ContactsState, prefs: Preferences, padding: PaddingValues) {
+fun CallsTab(state: ContactsState, prefs: Preferences, padding: PaddingValues, search: TextFieldState) {
     val app = LocalAppState.current
     val history by app.app.calls.states.collectAsState()
     var filter by rememberSaveable { mutableStateOf(CallFilter.ALL) }
@@ -164,10 +175,13 @@ fun CallsTab(state: ContactsState, prefs: Preferences, padding: PaddingValues) {
     }
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
+    val query = search.text.toString()
+    val q = remember(query) { Query(query) }
 
     Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
-        TabTitle(stringResource(R.string.tab_calls))
-        val groups = list?.groups?.get(filter)
+        if (history.access) SearchPill(search, hint = R.string.search_calls_hint) else TabTitle(stringResource(R.string.tab_calls))
+        val all = list?.groups?.get(filter)
+        val groups = remember(all, q) { if (q.isEmpty) all else all?.filter { it.matches(q) } }
         when {
             !history.loaded -> Unit
             !history.access -> CallsAccess(padding)
@@ -176,13 +190,12 @@ fun CallsTab(state: ContactsState, prefs: Preferences, padding: PaddingValues) {
                 Filters(filter) { filter = it }
                 if (groups.isEmpty()) {
                     Text(
-                        stringResource(
-                            when (filter) {
-                                CallFilter.ALL -> R.string.calls_empty
-                                CallFilter.MISSED -> R.string.calls_missed_empty
-                                CallFilter.HIDDEN -> R.string.calls_hidden_empty
-                            },
-                        ),
+                        when {
+                            !q.isEmpty -> stringResource(R.string.calls_no_results, query.trim())
+                            filter == CallFilter.MISSED -> stringResource(R.string.calls_missed_empty)
+                            filter == CallFilter.HIDDEN -> stringResource(R.string.calls_hidden_empty)
+                            else -> stringResource(R.string.calls_empty)
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

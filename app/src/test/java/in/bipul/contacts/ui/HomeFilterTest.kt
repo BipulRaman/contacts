@@ -1,13 +1,20 @@
 package `in`.bipul.contacts.ui
 
+import android.view.ViewGroup
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.MainActivity
 import `in`.bipul.contacts.data.Contact
@@ -21,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The Contacts list's label filter (where Settings used to be), and Settings as the last tab. */
+/** The Contacts list's search and label filter (where Settings used to be), and Settings as the last tab. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp")
 class HomeFilterTest {
@@ -34,6 +41,53 @@ class HomeFilterTest {
     private fun shown(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
     private fun tick(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(isDialog())).performClick()
+
+    /** The keyboard shown or put away, as Android tells the app through the window's insets. */
+    private fun keyboard(up: Boolean) {
+        compose.runOnUiThread {
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (up) 900 else 0))
+                .setVisible(WindowInsetsCompat.Type.ime(), up)
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById<ViewGroup>(android.R.id.content), insets)
+        }
+        compose.waitForIdle()
+    }
+
+    /** Back, reaching the app (as it does when the app set up its handling after the keyboard did). */
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `Back with the keyboard up only puts it away, and the search stays as typed, on other tabs too, until cleared`() {
+        runBlocking {
+            app.store.save(Contact(givenName = "Rahul"))
+            app.store.save(Contact(givenName = "Neha"))
+        }
+        compose.waitUntil(5_000) { shown("Neha") }
+        val search = compose.onNode(hasSetTextAction())
+        search.performTextInput("Rah")
+        compose.waitUntil(5_000) { !shown("Neha") }
+
+        keyboard(up = true)
+        back()
+        search.assert(hasText("Rah"))
+        assertFalse(shown("Neha"))
+
+        keyboard(up = false)
+        compose.onNode(hasText("Calls") and isSelectable()).performClick()
+        compose.onNode(hasText("Contacts") and isSelectable()).performClick()
+        compose.waitUntil(5_000) { shown("Rahul") }
+        search.assert(hasText("Rah"))
+        assertFalse(shown("Neha"))
+
+        // With the keyboard away, Back clears the search, as the ✕ does.
+        back()
+        compose.waitUntil(5_000) { shown("Neha") }
+        assertTrue(shown("Rahul"))
+    }
 
     @Test
     fun `the list shows contacts in any of the labels picked, and a new contact joins a lone one`() {

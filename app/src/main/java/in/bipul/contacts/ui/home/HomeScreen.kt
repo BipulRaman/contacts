@@ -13,13 +13,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,6 +83,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -129,6 +134,7 @@ private fun inAnyLabel(c: Contact, labels: List<String>): Boolean =
 internal fun appSettings(packageName: String): Intent =
     Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(state: ContactsState, prefs: Preferences) {
     val app = LocalAppState.current
@@ -138,7 +144,32 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
     // The labels the Contacts list is filtered to (contacts in any of them); a label deleted since drops out.
     var chosenLabels by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val filter = remember(chosenLabels, state.labels) { state.labels.filter { l -> chosenLabels.any { it.equals(l, ignoreCase = true) } } }
-    BackHandler(enabled = tab != Tab.CONTACTS && selection.isEmpty()) { tab = Tab.CONTACTS }
+    // Kept here, not in their tabs, so each search stays as typed while you look at another tab.
+    val search = rememberTextFieldState()
+    val callSearch = rememberTextFieldState()
+    val tabSearch = when (tab) {
+        Tab.CONTACTS -> search
+        Tab.CALLS -> callSearch
+        else -> null
+    }
+    val searching = tabSearch != null && tabSearch.text.isNotEmpty()
+    // Back puts the keyboard away first, leaving what's typed; then it ends a selection, clears the tab's
+    // search, and goes back to Contacts. One handler, as Android gives Back to whichever was set up last:
+    // the app's, or the keyboard's.
+    val keyboardUp = WindowInsets.isImeVisible
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    BackHandler(enabled = keyboardUp || selection.isNotEmpty() || searching || tab != Tab.CONTACTS) {
+        when {
+            keyboardUp -> {
+                keyboard?.hide()
+                focus.clearFocus()
+            }
+            selection.isNotEmpty() -> selection.clear()
+            searching -> tabSearch?.clearText()
+            else -> tab = Tab.CONTACTS
+        }
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(app.snackbar) },
         bottomBar = {
@@ -170,8 +201,8 @@ fun HomeScreen(state: ContactsState, prefs: Preferences) {
         },
     ) { padding ->
         when (tab) {
-            Tab.CALLS -> CallsTab(state, prefs, padding)
-            Tab.CONTACTS -> ContactsTab(state, view, { view = it }, prefs, selection, padding, filter) { chosenLabels = it }
+            Tab.CALLS -> CallsTab(state, prefs, padding, callSearch)
+            Tab.CONTACTS -> ContactsTab(state, search, view, { view = it }, prefs, selection, padding, filter) { chosenLabels = it }
             Tab.ORGANISE -> OrganiseTab(state, prefs, padding)
             Tab.SETTINGS -> SettingsTab(prefs, padding)
         }
@@ -185,6 +216,7 @@ private enum class PhoneBanner { ACCESS, MOVE_IN }
 @Composable
 private fun ContactsTab(
     state: ContactsState,
+    search: TextFieldState,
     view: ContactsView,
     onView: (ContactsView) -> Unit,
     prefs: Preferences,
@@ -194,7 +226,6 @@ private fun ContactsTab(
     onFilter: (List<String>) -> Unit,
 ) {
     val app = LocalAppState.current
-    val search = rememberTextFieldState()
     val query = search.text.toString()
     val country = remember(prefs.country) { app.country() }
     val hiddenEntries = remember(state.contacts, prefs.sortByLastName, prefs.lastNameFirst) { Directory.build(state.contacts.filter { it.hidden }, prefs) }
@@ -233,8 +264,6 @@ private fun ContactsTab(
         else -> null
     }
 
-    BackHandler(enabled = selection.isNotEmpty()) { selection.clear() }
-    BackHandler(enabled = selection.isEmpty() && query.isNotEmpty()) { search.clearText() }
     // A banner turning up while the list is at the top is shown, rather than slipping in just above it.
     LaunchedEffect(banner) {
         if (banner != null && listState.firstVisibleItemIndex <= 1) listState.scrollToItem(0)
@@ -517,9 +546,9 @@ private fun ListHeader(text: String, star: Boolean = false) {
     }
 }
 
-/** Google Contacts' search pill: search icon, the query, then clear (while typing) and the label filter. */
+/** Google Contacts' search pill: search icon, the query, then clear (while typing) and, given [onFilter], the label filter. */
 @Composable
-private fun SearchPill(search: TextFieldState, filtered: Int, onFilter: () -> Unit) {
+internal fun SearchPill(search: TextFieldState, @StringRes hint: Int = R.string.search_hint, filtered: Int = 0, onFilter: (() -> Unit)? = null) {
     val empty = search.text.isEmpty()
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -532,7 +561,7 @@ private fun SearchPill(search: TextFieldState, filtered: Int, onFilter: () -> Un
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (empty) {
                     Text(
-                        stringResource(R.string.search_hint),
+                        stringResource(hint),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -549,7 +578,7 @@ private fun SearchPill(search: TextFieldState, filtered: Int, onFilter: () -> Un
             if (!empty) {
                 IconButton(onClick = { search.clearText() }) { Glyph(R.drawable.ic_close, stringResource(R.string.cd_clear_search)) }
             }
-            IconButton(onClick = onFilter) {
+            if (onFilter != null) IconButton(onClick = onFilter) {
                 val description = stringResource(R.string.action_filter)
                 if (filtered > 0) {
                     BadgedBox(badge = { Badge { Text(filtered.toString()) } }) {

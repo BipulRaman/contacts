@@ -24,6 +24,14 @@ class Query(raw: String) {
 
     val isEmpty: Boolean get() = words.isEmpty()
 
+    /** Every word appears in [text] (made with [searchKey]), or one of [numbers] (digits only) holds the digits. */
+    fun matches(text: String, numbers: List<String>): Boolean {
+        if (isEmpty) return true
+        if (words.all { text.contains(it) }) return true
+        val d = digits ?: return false
+        return numbers.any { it.contains(d) }
+    }
+
     private companion object {
         val SPACES = Regex("\\s+")
         val PHONE_LIKE = Regex("[+()\\d\\s.\\-]*\\d[+()\\d\\s.\\-]*")
@@ -41,12 +49,7 @@ class Entry internal constructor(
     private val digits: List<String>,
 ) {
     /** Every word of the query appears somewhere in the contact, or the number contains its digits. */
-    fun matches(query: Query): Boolean {
-        if (query.isEmpty) return true
-        if (query.words.all { text.contains(it) }) return true
-        val d = query.digits ?: return false
-        return digits.any { it.contains(d) }
-    }
+    fun matches(query: Query): Boolean = query.matches(text, digits)
 }
 
 object Directory {
@@ -92,7 +95,8 @@ object Directory {
         return parts.filter { it.isNotBlank() }.joinToString(" ")
     }
 
-    private fun searchText(c: Contact, name: String): String = searchKey(
+    /** What a search looks through for [c]: its names and details, as one text made with [searchKey]. */
+    internal fun searchText(c: Contact, name: String = c.displayName()): String = searchKey(
         buildList {
             add(name)
             add(c.fullName)

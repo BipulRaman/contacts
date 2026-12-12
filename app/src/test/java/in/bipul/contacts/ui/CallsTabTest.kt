@@ -2,11 +2,15 @@ package `in`.bipul.contacts.ui
 
 import android.provider.CallLog
 import android.provider.CallLog.Calls
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.MainActivity
 import `in`.bipul.contacts.actions.PhoneNumbers
@@ -15,6 +19,7 @@ import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.Phone
 import `in`.bipul.contacts.phone.FakeCallLogProvider
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -26,7 +31,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 
-/** The Calls tab: the phone's calls with names, hidden contacts' too. */
+/** The Calls tab: the phone's calls with names, hidden contacts' too, and searching them. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp")
 class CallsTabTest {
@@ -73,6 +78,27 @@ class CallsTabTest {
         compose.onNodeWithText("Missed").performClick()
         compose.waitUntil(5_000) { !shown("Asha Verma") }
         assertTrue(shown("Rahul Sharma"))
+    }
+
+    @Test
+    fun `calls are searched by name or number, and the search stays on other tabs`() {
+        val search = compose.onNode(hasSetTextAction())
+        search.performTextInput("asha")
+        compose.waitUntil(5_000) { !shown("Rahul Sharma") }
+        assertTrue(shown("Asha Verma"))
+
+        search.performTextReplacement("98765")
+        compose.waitUntil(5_000) { !shown("Asha Verma") }
+        assertTrue(shown("Rahul Sharma"))
+
+        compose.onNode(hasText("Contacts") and isSelectable()).performClick()
+        compose.onNode(hasText("Calls") and isSelectable()).performClick()
+        compose.waitUntil(5_000) { shown("Rahul Sharma") }
+        search.assert(hasText("98765"))
+        assertFalse(shown("Asha Verma"))
+
+        search.performTextReplacement("Priya")
+        compose.waitUntil(5_000) { shown("No calls match “Priya”") }
     }
 
     @Test

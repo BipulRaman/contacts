@@ -243,6 +243,8 @@
     <string name="calls_access_title">See your calls here</string>
     <string name="calls_access_text">Allow access to your call history to see who called, with names, hidden contacts\' too: your phone app shows only their numbers. Private Contacts only reads it, and has no internet access.</string>
     <string name="calls_access_denied">Call history access is off. Allow it in Settings → Permissions → Call logs. If Android says it\'s a restricted setting, first tap ⋮ on the app\'s page there and choose Allow restricted settings.</string>
+    <string name="search_calls_hint">Search calls</string>
+    <string name="calls_no_results">No calls match “%1$s”</string>
     <string name="calls_empty">No calls yet</string>
     <string name="calls_missed_empty">No missed calls</string>
     <string name="calls_hidden_empty">No calls with hidden contacts</string>
