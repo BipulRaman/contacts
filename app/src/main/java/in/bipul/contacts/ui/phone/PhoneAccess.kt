@@ -36,6 +36,7 @@ import `in`.bipul.contacts.ContactsApplication
 import `in`.bipul.contacts.R
 import `in`.bipul.contacts.data.Contact
 import `in`.bipul.contacts.data.KnownContacts
+import `in`.bipul.contacts.phone.PhoneAccount
 import `in`.bipul.contacts.phone.PhoneBook
 import `in`.bipul.contacts.ui.components.Glyph
 import `in`.bipul.contacts.ui.theme.Depth
@@ -51,8 +52,12 @@ class MovePlan(
     val names: List<String>,
     /** How many are hidden here already: they stay hidden, so WhatsApp stops seeing them. */
     val alreadyHidden: Int,
-    /** The Google accounts they're in: they're removed there too. */
-    val googleAccounts: List<String>,
+    /** Where they are, and how many in each: "Google · me@gmail.com", "This phone"… */
+    val sources: List<Pair<String, Int>>,
+    /** Those of them that are accounts (Google, Outlook…): the contacts are removed there too, on every device. */
+    val accounts: List<String>,
+    /** One of those is a Google account, which keeps deleted contacts in its Trash. */
+    val google: Boolean,
 )
 
 /**
@@ -104,11 +109,15 @@ class PhoneAccess internal constructor(private val app: ContactsApplication, pri
                     say(app.getString(R.string.move_in_none))
                 } else {
                     val known = KnownContacts(app.store.current.contacts, country)
+                    val labels = app.phoneBook.accountLabels()
+                    val sources = others.flatMap { it.accounts }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
                     plan = MovePlan(
                         count = others.size,
                         names = others.map { it.contact.displayName() }.filter { it.isNotBlank() }.sortedWith(String.CASE_INSENSITIVE_ORDER),
                         alreadyHidden = others.count { known.find(it.contact)?.hidden == true },
-                        googleAccounts = others.flatMap { it.accounts }.filter { it.isGoogle }.mapNotNull { it.name }.distinct(),
+                        sources = sources.map { (account, n) -> accountName(account, labels) to n },
+                        accounts = sources.map { it.key }.filter { label(it, labels) != null }.map { accountName(it, labels) },
+                        google = sources.any { it.key.isGoogle },
                     )
                 }
             }
@@ -118,6 +127,18 @@ class PhoneAccess internal constructor(private val app: ContactsApplication, pri
     fun cancel() {
         plan = null
     }
+
+    /** An account as the user knows it: "Google · me@gmail.com", "Outlook · me@work.com", "This phone", "SIM card". */
+    private fun accountName(account: PhoneAccount, labels: Map<String, String>): String {
+        val label = label(account, labels)
+            ?: return app.getString(if (account.type?.contains("sim", ignoreCase = true) == true) R.string.account_sim else R.string.account_phone)
+        val name = account.name?.takeIf { it.isNotBlank() && !it.equals(label, ignoreCase = true) }
+        return if (name != null) "$label · $name" else label
+    }
+
+    /** What the app an account belongs to calls it (Google, Outlook…); none for the phone's own storage and SIMs. */
+    private fun label(account: PhoneAccount, labels: Map<String, String>): String? =
+        account.type?.let(labels::get) ?: if (account.isGoogle) GOOGLE else null
 
     fun confirmMoveIn() {
         plan ?: return
@@ -158,6 +179,9 @@ class PhoneAccess internal constructor(private val app: ContactsApplication, pri
         }
     }
 }
+
+/** Google's own name for its accounts, should Android not say. */
+private const val GOOGLE = "Google"
 
 @Composable
 fun rememberPhoneAccess(app: ContactsApplication, say: (String) -> Unit): PhoneAccess {
@@ -211,8 +235,14 @@ private fun MoveInDialog(plan: MovePlan, access: PhoneAccess) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (plan.sources.isNotEmpty()) {
+                    Text(stringResource(R.string.move_in_from, plan.sources.joinToString(", ") { (name, n) -> "$name ($n)" }))
+                }
                 Text(stringResource(R.string.move_in_text))
-                if (plan.googleAccounts.isNotEmpty()) Text(stringResource(R.string.move_in_accounts, plan.googleAccounts.joinToString(", ")))
+                if (plan.accounts.isNotEmpty()) {
+                    val google = if (plan.google) " " + stringResource(R.string.move_in_google) else ""
+                    Text(stringResource(R.string.move_in_accounts, plan.accounts.joinToString(", ")) + google)
+                }
                 if (plan.alreadyHidden > 0) Text(pluralStringResource(R.plurals.move_in_hidden, plan.alreadyHidden, plan.alreadyHidden))
             }
         },

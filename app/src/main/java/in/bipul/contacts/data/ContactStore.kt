@@ -194,6 +194,70 @@ class ContactStore(
         merged
     }
 
+    /**
+     * Brings in contacts moved in from the phone's contact list. Someone here already (by uid, else as
+     * [KnownContacts] matches people, or earlier among [items]) gets what the copy has that they don't,
+     * and otherwise stays as they are: their name, uid, hidden or open. The rest are added. Nothing goes
+     * to Trash.
+     */
+    suspend fun moveIn(items: List<ParsedContact>, country: String) = locked {
+        val t = now()
+        val here = state.value.all.associateBy { it.uid }
+        val known = KnownContacts(state.value.contacts, country)
+        // As they'll be saved, by uid: those here already that gain something, and the new ones.
+        val result = LinkedHashMap<String, Contact>()
+        val pictures = HashMap<String, ByteArray>()
+        for (item in items) {
+            val c = item.contact.cleaned()
+            if (c.isEmpty) continue
+            val match = known.find(c)?.let { result[it.uid] ?: here[it.uid] }
+            if (match != null) {
+                val merged = Duplicates.merge(listOf(match, c), country, name = match).cleaned()
+                val picture = item.photo?.takeIf { match.photo == 0L && match.uid !in pictures }
+                if (picture != null) pictures[match.uid] = picture
+                if (picture != null || merged != match.cleaned()) {
+                    result[match.uid] = merged
+                    known.add(merged)
+                }
+            } else {
+                var added = c
+                if (added.uid.isEmpty() || added.uid in here || added.uid in result) added = added.copy(uid = newUid())
+                added = added.copy(id = 0, deleted = 0, photo = 0, created = added.created.takeIf { it != 0L } ?: t)
+                item.photo?.let { pictures[added.uid] = it }
+                result[added.uid] = added
+                known.add(added)
+            }
+        }
+        if (result.isEmpty()) return@locked
+        val written = ArrayList<Contact>()
+        transaction {
+            for (c in result.values) {
+                var w = c.copy(updated = t)
+                pictures[c.uid]?.let(Photos::prepare)?.let {
+                    photos.write(c.uid, it)
+                    w = w.copy(photo = t)
+                }
+                written += put(w)
+            }
+        }
+        replace(written)
+    }
+
+    /**
+     * Takes [lines] (by contact uid) out of contacts' notes: the paragraphs equal to one of them, the
+     * rest kept as they are. Returns how many contacts changed.
+     */
+    suspend fun removeNoteLines(lines: Map<String, Set<String>>): Int = locked {
+        val notes = HashMap<Long, String>()
+        for (c in state.value.all) {
+            val drop = lines[c.uid] ?: continue
+            val paragraphs = c.notes.split("\n\n")
+            val kept = paragraphs.filterNot { it.trim() in drop }
+            if (kept.size != paragraphs.size) notes[c.id] = kept.joinToString("\n\n").trim()
+        }
+        if (notes.isEmpty()) 0 else update(notes.keys) { it.copy(notes = notes.getValue(it.id)) }.size
+    }
+
     /** How many of [items] look like contacts already saved (as [import] with skipDuplicates sees them). */
     fun countKnown(items: List<ParsedContact>, country: String): Int {
         val known = KnownContacts(current.contacts, country)

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Im
+import android.provider.ContactsContract.CommonDataKinds.Note
 import android.provider.ContactsContract.CommonDataKinds.Organization
 import android.provider.ContactsContract.CommonDataKinds.Phone as PhoneKind
 import android.provider.ContactsContract.CommonDataKinds.Photo
@@ -156,7 +157,7 @@ class PhoneBookTest {
         // The app's own, published.
         book.publish(listOf(Contact(uid = "mine", givenName = "Mine"))) { null }
 
-        assertEquals(1, book.countOthers())
+        assertEquals(1, book.countOthers("IN"))
         val rahul = book.readOthers("IN").single()
         val c = rahul.contact
         assertEquals("Rahul Sharma", c.displayName())
@@ -171,6 +172,52 @@ class PhoneBookTest {
         assertTrue(c.notes, "Locker: 42" in c.notes && "Hobby: Chess" in c.notes && "Message" !in c.notes)
         assertEquals(listOf(google), rahul.accounts)
         assertEquals(2, rahul.entries.size)
+    }
+
+    @Test
+    fun `a contact with nothing the app keeps isn't counted, so it can't keep asking to be moved in`() {
+        phone.add("", account = google, other = listOf(Note.CONTENT_ITEM_TYPE to mapOf(Note.NOTE to "  ")))
+        phone.add("Neha", phones = listOf("99887 76655"), account = google)
+
+        assertEquals(1, book.countOthers("IN"))
+        assertEquals(listOf("Neha"), book.readOthers("IN").map { it.contact.givenName })
+    }
+
+    @Test
+    fun `details an earlier version put in notes from another app's copy of a contact are taken back out`() = runBlocking {
+        val store = ContactStore(context, "repair-test.db").apply { load() }
+        val rahul = store.save(Contact(givenName = "Rahul", phones = listOf(Phone("+91 98765 43210")), notes = "Met at work\n\n4815162342"))
+        book.publish(store.current.contacts) { null }
+        // That app's copy of Rahul, joined to him, with its own kind of detail (its id for him).
+        phone.copyOf(
+            phone.published.getValue(rahul.uid).contactId, whatsApp,
+            listOf("vnd.android.cursor.item/vnd.com.whatsapp.profile" to mapOf(ContactsContract.Data.DATA1 to "4815162342", ContactsContract.Data.DATA3 to "Message +91 98765 43210")),
+        )
+
+        mirror(store).sync()
+
+        assertEquals("Met at work", store.current.contacts.single().notes)
+    }
+
+    @Test
+    fun `an entry the phone has joined to someone here is that person, what it adds going to them`() = runBlocking {
+        val store = ContactStore(context, "joined-test.db").apply { load() }
+        val john = store.save(Contact(givenName = "John", familyName = "Smith", phones = listOf(Phone("+91 90000 22222"))))
+        book.publish(store.current.contacts) { null }
+        // Another contacts app saved an email for him in the Google account, linked to him: no number or email in common.
+        phone.copyOf(
+            phone.published.getValue(john.uid).contactId, google,
+            listOf(
+                StructuredName.CONTENT_ITEM_TYPE to mapOf(StructuredName.DISPLAY_NAME to "John Smith", StructuredName.GIVEN_NAME to "John", StructuredName.FAMILY_NAME to "Smith"),
+                ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE to mapOf(ContactsContract.CommonDataKinds.Email.ADDRESS to "john@example.com"),
+            ),
+        )
+
+        mirror(store).moveIn()
+
+        val after = store.current.contacts.single()
+        assertEquals(john.id to john.uid, after.id to after.uid)
+        assertEquals(listOf("john@example.com"), after.emails.map { it.address })
     }
 
     @Test
@@ -189,7 +236,7 @@ class PhoneBookTest {
     @Test
     fun `moving in brings contacts in with photo and labels, combined with one here already, publishes them, then removes the old copies`() = runBlocking {
         val store = ContactStore(context, "move-in-test.db").apply { load() }
-        store.save(Contact(givenName = "Rahul", familyName = "Sharma", phones = listOf(Phone("+91 98765 43210")), notes = "Hidden already", hidden = true))
+        val before = store.save(Contact(givenName = "Rahul", familyName = "Sharma", phones = listOf(Phone("+91 98765 43210")), notes = "Hidden already", hidden = true))
         phone.add("Rahul", "Sharma", phones = listOf("98765 43210"), emails = listOf("rahul@example.com"), labels = listOf("Family"), account = google)
         phone.add("Neha", phones = listOf("99887 76655"), photo = png(), linkedApp = whatsApp.type)
         phone.add("Vikram", phones = listOf("91234 56789"), account = google)
@@ -201,7 +248,9 @@ class PhoneBookTest {
         assertEquals(0, result.stillThere)
         assertEquals(listOf("Neha", "Rahul", "Vikram"), store.current.contacts.map { it.givenName }.sorted())
         val rahul = store.current.contacts.single { it.givenName == "Rahul" }
-        // Hidden here already: stays hidden, with what the phone had added.
+        // Here already: the same contact, with what the phone had added (nothing replaced, nothing in Trash), and still hidden.
+        assertEquals(before.id to before.uid, rahul.id to rahul.uid)
+        assertTrue(store.current.trash.isEmpty())
         assertTrue(rahul.hidden)
         assertEquals(listOf("rahul@example.com"), rahul.emails.map { it.address })
         assertEquals(listOf("Family"), rahul.labels)
@@ -211,7 +260,7 @@ class PhoneBookTest {
         assertNotNull(store.photos.read(neha.uid))
         // The phone now has only the app's own copies of the open ones.
         assertEquals(setOf(neha.uid, store.current.contacts.single { it.givenName == "Vikram" }.uid), phone.published.keys)
-        assertEquals(0, book.countOthers())
+        assertEquals(0, book.countOthers("IN"))
         assertTrue(phone.raws.filter { it.accountType != PhoneBook.ACCOUNT_TYPE }.all { it.deleted })
     }
 

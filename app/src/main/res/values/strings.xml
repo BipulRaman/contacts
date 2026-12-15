@@ -69,7 +69,11 @@
         <item quantity="other">Move %d contacts here?</item>
     </plurals>
     <string name="move_in_text">Each comes in with every detail, photo and label, and WhatsApp and other apps go on seeing it. Then it\'s removed from your phone\'s contact list, so this app keeps all your contacts.</string>
-    <string name="move_in_accounts">They\'re removed from %1$s too, on all your devices (Google keeps them in its Trash for 30 days). Keep Backup on here: Google won\'t back them up any more.</string>
+    <string name="move_in_from">From %1$s</string>
+    <string name="move_in_accounts">They\'re removed from %1$s too, on all your devices.</string>
+    <string name="move_in_google">Google keeps them in its Trash for 30 days. Keep Backup on here: Google won\'t back them up any more.</string>
+    <string name="account_phone">This phone</string>
+    <string name="account_sim">SIM card</string>
     <plurals name="move_in_hidden">
         <item quantity="one">%d of them is hidden here already, so it stays hidden: WhatsApp won\'t see it any more.</item>
         <item quantity="other">%d of them are hidden here already, so they stay hidden: WhatsApp won\'t see them any more.</item>

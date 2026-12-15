@@ -10,6 +10,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.OperationApplicationException
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.database.Cursor
 import android.net.Uri
 import android.os.RemoteException
@@ -74,6 +75,11 @@ class PhoneContact(
     val accounts: List<PhoneAccount>,
     /** Its entries in the address book, other apps' copies (WhatsApp's) included; never the app's own. */
     val entries: List<RawRef>,
+    /**
+     * The contact here the phone has joined it with, by the uid the app published it under: the same
+     * person (another contacts app saved a detail for them as a linked entry, say). Null if none.
+     */
+    val joinedTo: String? = null,
 )
 
 /**
@@ -274,23 +280,11 @@ class PhoneBook(
     // Moving in the contacts saved there before.
 
     /**
-     * How many contacts the user saved in the address book themselves (not the app's own): those
-     * [readOthers] reads, told apart by the kinds of details they hold rather than by reading them all.
+     * How many contacts the user saved in the address book themselves (not the app's own): exactly those
+     * [readOthers] reads, so the count is what moving them in moves (one that could never be moved
+     * would keep asking to be, for good).
      */
-    fun countOthers(): Int {
-        val entries = otherEntries()
-        if (entries.isEmpty()) return 0
-        val raws = entries.values.flatten()
-        val all = raws.mapTo(HashSet()) { it.id }
-        val own = raws.filter { isUsersOwn(it.account) }.mapTo(HashSet()) { it.id }
-        val worth = HashSet<Long>()
-        query(Data.CONTENT_URI, KIND_COLUMNS) { c ->
-            val raw = c.long(Data.RAW_CONTACT_ID)
-            val mime = c.string(Data.MIMETYPE)
-            if (raw in all && (mime in KEPT_KINDS || (raw in own && mime !in SKIPPED_KINDS))) worth += raw
-        }
-        return entries.values.count { list -> list.any { it.id in worth } }
-    }
+    fun countOthers(country: String): Int = readOthers(country).size
 
     /**
      * The contacts the user saved in the address book themselves (in their Google account, on the phone,
@@ -299,25 +293,74 @@ class PhoneBook(
      * isn't among them: it would come to nothing here, so it stays where it is.
      */
     fun readOthers(country: String): List<PhoneContact> {
-        val entries = otherEntries()
+        val published = HashMap<Long, String>()
+        val entries = otherEntries(published)
         if (entries.isEmpty()) return emptyList()
         val raws = entries.values.flatten().mapTo(HashSet()) { it.id }
         val groups = userGroups()
         val rows = HashMap<Long, MutableList<Row>>()
-        query(Data.CONTENT_URI, DATA_COLUMNS) { c ->
+        queryIn(Data.CONTENT_URI, DATA_COLUMNS, Data.RAW_CONTACT_ID, raws) { c ->
             val row = Row(c)
-            if (row.rawId in raws) rows.getOrPut(c.long(Data.CONTACT_ID)) { ArrayList() } += row
+            rows.getOrPut(c.long(Data.CONTACT_ID)) { ArrayList() } += row
         }
         // Details only the user's own entries hold are kept; other apps' (WhatsApp's) extras aren't theirs.
         val own = entries.values.flatten().filter { isUsersOwn(it.account) }.mapTo(HashSet()) { it.id }
         val out = ArrayList<PhoneContact>()
-        query(Contacts.CONTENT_URI, CONTACT_COLUMNS) { c ->
+        queryIn(Contacts.CONTENT_URI, CONTACT_COLUMNS, Contacts._ID, entries.keys) { c ->
             val id = c.long(Contacts._ID)
-            val mine = entries[id] ?: return@query
-            val lookup = c.string(Contacts.LOOKUP_KEY) ?: return@query
+            val mine = entries[id] ?: return@queryIn
+            val lookup = c.string(Contacts.LOOKUP_KEY) ?: return@queryIn
             val contact = toContact(rows[id].orEmpty(), own, c.long(Contacts.NAME_RAW_CONTACT_ID), c.int(Contacts.STARRED) != 0, c.long(Contacts.PHOTO_ID), groups, country)
-            if (contact.cleaned().isEmpty) return@query
-            out += PhoneContact(id, lookup, contact, mine.map { it.account }.filter(::isUsersOwn).distinct(), mine.map { RawRef(it.id, it.version) })
+            if (contact.cleaned().isEmpty) return@queryIn
+            out += PhoneContact(id, lookup, contact, mine.map { it.account }.filter(::isUsersOwn).distinct(), mine.map { RawRef(it.id, it.version) }, published[id])
+        }
+        return out
+    }
+
+    /**
+     * What earlier versions put in the notes of contacts here from other apps' copies of them. Android
+     * hid most apps' contact syncs from the app, so their copies (Telegram's, Meet's…) looked like the
+     * user's own and were moved in, their own kinds of details (a Telegram user id) going to the notes.
+     * The lines that made, from the copies there are now, by the uid of the published contact each copy
+     * is joined to: to take them back out.
+     */
+    fun otherAppsNotes(): Map<String, Set<String>> {
+        val uids = HashMap<Long, String>()
+        val copies = HashMap<Long, Long>()
+        query(RawContacts.CONTENT_URI, COPY_COLUMNS) { c ->
+            if (c.int(RawContacts.DELETED) != 0) return@query
+            val type = c.string(RawContacts.ACCOUNT_TYPE)
+            val contact = c.long(RawContacts.CONTACT_ID)
+            if (type == ACCOUNT_TYPE) {
+                c.string(RawContacts.SOURCE_ID)?.let { uids[contact] = it }
+            } else if (!isUsersOwn(PhoneAccount(type, c.string(RawContacts.ACCOUNT_NAME)))) {
+                copies[c.long(RawContacts._ID)] = contact
+            }
+        }
+        val joined = copies.filterValues { it in uids }
+        if (joined.isEmpty()) return emptyMap()
+        val out = HashMap<String, MutableSet<String>>()
+        queryIn(Data.CONTENT_URI, DATA_COLUMNS, Data.RAW_CONTACT_ID, joined.keys) { c ->
+            val row = Row(c)
+            if (row.mime in KEPT_KINDS || row.mime in SKIPPED_KINDS) return@queryIn
+            val uid = joined[row.rawId]?.let(uids::get) ?: return@queryIn
+            extra(row)?.let { out.getOrPut(uid) { HashSet() } += it }
+        }
+        return out
+    }
+
+    /** What apps call their accounts (Google, Outlook…), by account type. The phone's own storage and SIMs have none. */
+    fun accountLabels(): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (d in AccountManager.get(context).authenticatorTypes) {
+            val label = try {
+                context.packageManager.getResourcesForApplication(d.packageName).getString(d.labelId)
+            } catch (e: PackageManager.NameNotFoundException) {
+                null
+            } catch (e: Resources.NotFoundException) {
+                null
+            }
+            if (!label.isNullOrBlank()) out[d.type] = label
         }
         return out
     }
@@ -380,13 +423,19 @@ class PhoneBook(
         return small
     }
 
-    /** The address book's entries other than the app's own, by contact, for contacts the user saved there themselves. */
-    private fun otherEntries(): Map<Long, List<Entry>> {
+    /**
+     * The address book's entries other than the app's own, by contact, for contacts the user saved there
+     * themselves. [published] gets the uid each contact holding one of the app's own entries has it under.
+     */
+    private fun otherEntries(published: MutableMap<Long, String>): Map<Long, List<Entry>> {
         val byContact = HashMap<Long, MutableList<Entry>>()
         query(RawContacts.CONTENT_URI, ENTRY_COLUMNS) { c ->
             if (c.int(RawContacts.DELETED) != 0) return@query
             val account = PhoneAccount(c.string(RawContacts.ACCOUNT_TYPE), c.string(RawContacts.ACCOUNT_NAME))
-            if (account.type == ACCOUNT_TYPE) return@query
+            if (account.type == ACCOUNT_TYPE) {
+                c.string(RawContacts.SOURCE_ID)?.let { published[c.long(RawContacts.CONTACT_ID)] = it }
+                return@query
+            }
             byContact.getOrPut(c.long(RawContacts.CONTACT_ID)) { ArrayList() } += Entry(c.long(RawContacts._ID), account, c.int(RawContacts.VERSION))
         }
         // Only other apps' copies left (of a contact moved in already): nothing of the user's to move.
@@ -631,6 +680,14 @@ class PhoneBook(
         resolver.query(uri, projection, selection, args, null)?.use { c -> while (c.moveToNext()) each(c) }
     }
 
+    /** [query] for the rows whose [column] is one of [ids], a slice of them at a time (a query's length is limited). */
+    private inline fun queryIn(uri: Uri, projection: Array<String>, column: String, ids: Collection<Long>, each: (Cursor) -> Unit) {
+        for (slice in ids.distinct().chunked(BATCH)) {
+            val wanted = slice.toHashSet()
+            query(uri, projection, "$column IN (${slice.joinToString(",")})") { c -> if (c.long(column) in wanted) each(c) }
+        }
+    }
+
     /**
      * A detail of a kind the app has no field for, as a line of the notes: a Google custom field as
      * "Label: value", Google's other kinds named ("File as: …", "Hobby: …"), anything else as it is.
@@ -693,7 +750,6 @@ class PhoneBook(
 
         private val DATA = arrayOf(Data.DATA1, Data.DATA2, Data.DATA3, Data.DATA4, Data.DATA5, Data.DATA6, Data.DATA7, Data.DATA8, Data.DATA9, Data.DATA10)
         private val DATA_COLUMNS = arrayOf(Data.CONTACT_ID, Data.RAW_CONTACT_ID, Data.MIMETYPE, Data.IS_SUPER_PRIMARY) + DATA
-        private val KIND_COLUMNS = arrayOf(Data.RAW_CONTACT_ID, Data.MIMETYPE)
 
         /** Kinds of details the app keeps, from any entry of a contact. */
         private val KEPT_KINDS = setOf(
@@ -706,8 +762,9 @@ class PhoneBook(
         /** Kinds that are no detail of the contact's to keep: Android's bookkeeping, labels, the photo (it comes separately). */
         private val SKIPPED_KINDS = setOf(Identity.CONTENT_ITEM_TYPE, PhotoKind.CONTENT_ITEM_TYPE, GroupMembership.CONTENT_ITEM_TYPE)
         private val CONTACT_COLUMNS = arrayOf(Contacts._ID, Contacts.LOOKUP_KEY, Contacts.PHOTO_ID, Contacts.STARRED, Contacts.NAME_RAW_CONTACT_ID)
-        private val ENTRY_COLUMNS = arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME, RawContacts.DELETED, RawContacts.VERSION)
+        private val ENTRY_COLUMNS = arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME, RawContacts.DELETED, RawContacts.VERSION, RawContacts.SOURCE_ID)
         private val PUBLISHED_COLUMNS = arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE, RawContacts.SOURCE_ID, RawContacts.SYNC1, RawContacts.DELETED, RawContacts.STARRED)
+        private val COPY_COLUMNS = arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME, RawContacts.DELETED, RawContacts.SOURCE_ID)
         private val NAME_PARTS = listOf(Name.DISPLAY_NAME, Name.PREFIX, Name.GIVEN_NAME, Name.MIDDLE_NAME, Name.FAMILY_NAME, Name.SUFFIX)
 
         private val PHONE_TYPES = mapOf(

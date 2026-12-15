@@ -126,10 +126,12 @@ class HiddenContactsTest {
         compose.waitUntil(10_000) { shown("1 contact is still in your phone's contact list") }
         compose.onNodeWithText("Move here").performClick()
         compose.waitUntil(5_000) { shown("Move 1 contact here?") }
+        // Where they are, and the accounts they're removed from too.
+        assertTrue(shown("From Google · me@gmail.com (1)"))
         assertTrue(
             shown(
-                "They're removed from me@gmail.com too, on all your devices (Google keeps them in its Trash for 30 days). " +
-                    "Keep Backup on here: Google won't back them up any more.",
+                "They're removed from Google · me@gmail.com too, on all your devices. " +
+                    "Google keeps them in its Trash for 30 days. Keep Backup on here: Google won't back them up any more.",
             ),
         )
         inDialog("Move here").performClick()

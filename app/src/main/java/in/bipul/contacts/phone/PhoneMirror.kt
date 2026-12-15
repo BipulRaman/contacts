@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import `in`.bipul.contacts.data.ContactStore
-import `in`.bipul.contacts.data.KnownContacts
 import `in`.bipul.contacts.formats.ParsedContact
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +66,9 @@ class PhoneMirror(
     private var started = false
     private var watching = false
 
+    /** Whether this run took other apps' details back out of notes yet (see [PhoneBook.otherAppsNotes]). */
+    private var repaired = false
+
     /** Publishes once the contacts are read and whenever they change, and when something else changes the address book. */
     @OptIn(FlowPreview::class)
     fun start() {
@@ -103,10 +105,11 @@ class PhoneMirror(
             try {
                 recoverIfLost()
                 if (!book.ensureAccount()) {
-                    PhoneState(access = true, loaded = true, others = book.countOthers(), failed = true)
+                    PhoneState(access = true, loaded = true, others = book.countOthers(country()), failed = true)
                 } else {
                     val published = book.publish(store.current.contacts) { c -> if (c.photo != 0L) store.photos.read(c.uid) else null }
-                    PhoneState(access = true, loaded = true, published = published, others = book.countOthers())
+                    repairNotes()
+                    PhoneState(access = true, loaded = true, published = published, others = book.countOthers(country()))
                 }
             } catch (e: SecurityException) {
                 PhoneState(access = book.hasAccess(), loaded = true, failed = true)
@@ -118,6 +121,17 @@ class PhoneMirror(
                 PhoneState(access = true, loaded = true, failed = true)
             }
         }
+    }
+
+    /**
+     * Once a run, takes back out of the notes what earlier versions put there from other apps' copies of
+     * contacts, when those copies were taken for the user's own and moved in.
+     */
+    private suspend fun repairNotes() {
+        if (repaired) return
+        repaired = true
+        val lines = book.otherAppsNotes()
+        if (lines.isNotEmpty()) store.removeNoteLines(lines)
     }
 
     /**
@@ -133,9 +147,10 @@ class PhoneMirror(
 
     /**
      * Moves the contacts the user saved in the phone's address book before into the app, as open contacts:
-     * each with every detail, photo and label, combined with anyone here who's the same person (hidden
-     * stays hidden). They're published first, and only then removed from the phone and its accounts, so
-     * WhatsApp never goes without their names and nothing is lost if anything fails.
+     * each with every detail, photo and label. Someone here already who's the same person gets what's new
+     * added to them, and stays as they are otherwise (hidden stays hidden). They're published first, and
+     * only then removed from the phone and its accounts, so WhatsApp never goes without their names and
+     * nothing is lost if anything fails.
      */
     suspend fun moveIn(): MoveInResult = lock.withLock {
         val country = country()
@@ -147,24 +162,13 @@ class PhoneMirror(
         val whole = wholeNames()
         val parsed = withContext(io) {
             others.map { o ->
-                val c = o.contact.copy(uid = UUID.randomUUID().toString(), photo = 0, hidden = false)
+                // Joined to someone here by the phone: their uid, so it's added to them.
+                val c = o.contact.copy(uid = o.joinedTo ?: UUID.randomUUID().toString(), photo = 0, hidden = false)
                 val photo = if (o.contact.photo != 0L) book.photo(o.id, large = true) else null
                 ParsedContact(c, photo).let { if (whole) it.withWholeName() else it }
             }
         }
-        // Who each one is here already, if anyone (or another of these): combined, not doubled.
-        val known = KnownContacts(store.current.contacts, country)
-        val into = LinkedHashMap<String, String>()
-        for (p in parsed) {
-            known.find(p.contact)?.let { match -> into[p.contact.uid] = into[match.uid] ?: match.uid }
-            known.add(p.contact)
-        }
-        store.import(parsed, parsed.flatMap { it.contact.labels }.distinctBy { it.lowercase() }, skipDuplicates = false, country)
-        for ((target, members) in into.entries.groupBy({ it.value }, { it.key })) {
-            val ids = (listOf(target) + members).mapNotNull { store.current.findByUid(it)?.id }.distinct()
-            // Only the same name (or none) is combined: the one already here keeps how it's written.
-            if (ids.size >= 2) store.merge(ids, country, nameFrom = ids.first())
-        }
+        store.moveIn(parsed, country)
         syncLocked()
         if (current.failed || !current.access) return@withLock MoveInResult(others.size, published = false, stillThere = others.size)
         withContext(io) { book.deleteRaws(others.flatMap { it.entries }) }

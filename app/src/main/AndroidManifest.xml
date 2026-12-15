@@ -24,11 +24,20 @@
         android:name="android.hardware.telephony"
         android:required="false" />
 
-    <!-- Lets the WhatsApp button tell WhatsApp from WhatsApp Business (Android 11+ package
-         visibility). Nothing else about other apps is visible to this one. -->
+    <!-- Android 11+ shows an app only the other apps it declares here. WhatsApp and WhatsApp Business:
+         so the WhatsApp button can tell them apart. Apps that sync contacts or have accounts: so the
+         app can tell their copies of contacts (Telegram's, Meet's…) from the user's own, and name the
+         accounts contacts are moved in from. Without them, Android hides those apps' contact syncs
+         and their copies look like the user's own. -->
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <intent>
+            <action android:name="android.content.SyncAdapter" />
+        </intent>
+        <intent>
+            <action android:name="android.accounts.AccountAuthenticator" />
+        </intent>
     </queries>
 
     <!-- Android's own backup: the contacts go along in phone-to-phone transfers, and into the Google

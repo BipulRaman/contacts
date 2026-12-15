@@ -145,6 +145,14 @@ class FakeContactsProvider : ContentProvider() {
         return person
     }
 
+    /** Adds another app's copy of contact [contactId] (as WhatsApp or Telegram keep one), joined to it, holding [rows]. */
+    fun copyOf(contactId: Long, account: PhoneAccount, rows: List<Pair<String, Map<String, Any?>>>): Raw {
+        val raw = Raw(next++, contactId, account.type, account.name)
+        raws += raw
+        rows.forEach { (mime, values) -> this.rows += Row(next++, raw.id, mime, values) }
+        return raw
+    }
+
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
         val columns = projection ?: emptyArray()
         val cursor = MatrixCursor(columns)
